@@ -360,7 +360,7 @@ uncommitted changes keep their real mtime. `TH_STABLE_MTIMES=0` turns it off; `-
 
 `harness.env` (gitignored) holds machine-specific settings — Apple team id, VNC password, simulator model. See `harness.env.example`.
 
-Git transport: every GitHub URL (Trio, forks, private submodules such as TandemKit) is rewritten to one protocol,
+Git transport: every GitHub URL (Trio, forks, submodules, and any private repo) is rewritten to one protocol,
 `TH_GIT_PROTOCOL=ssh` (default; needs your key in ssh-agent) or `https` (authenticates through the `gh` login). Override per
 command with `th --git-protocol https …` or `trio-test-e2e --git-protocol https …`; `th doctor` reports whether it works.
 

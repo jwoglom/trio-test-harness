@@ -278,7 +278,7 @@ jobs:
         id: v
         run: python3 ci/inputs.py "$RUNNER_TEMP/e2e-args" >> "$GITHUB_OUTPUT"
 
-      # Contents: read on jwoglom/Trio + jwoglom/TandemKit (private submodule) and PR metadata.
+      # Contents: read on jwoglom/Trio (its branches) and PR metadata; also used as TH_GIT_TOKEN for git.
       - name: GitHub App token (jwoglom)
         id: token
         uses: actions/create-github-app-token@v2

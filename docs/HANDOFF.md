@@ -29,7 +29,7 @@ macOS iPhone Mirroring using phone-harness; driver written and window capture ve
 - `bin/th` CLI + `harness/` package (see README for the command list). Skills in `.claude/skills/`.
 - Source selection & build: `harness/build.py` (in-place checkout, branch, PR, fork, submodule overrides, ad-hoc simulator
   signing identical to Trio CI, device signing or ad-hoc IPA). Git calls rewrite `https://github.com/` → SSH and never prompt
-  (needed for the private `jwoglom/tandemkit` submodule).
+  (so private forks and submodules clone too).
 - Simulator driver `harness/sim.py`: simctl for boot/install/launch/screenshot; **WebDriverAgent** (`harness/wda.py`,
   `th wda build|start|stop|status`, cloned into `vendor/`) for taps, typing, alerts and the accessibility tree; idb as an
   alternative if `idb_companion` exists.

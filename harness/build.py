@@ -125,8 +125,8 @@ class BuildInfo:
 
 # ---------------- source checkout -----------------
 
-# Process-scoped git config, never prompting for credentials. Private submodules such as TandemKit
-# need auth. TH_GIT_PROTOCOL picks how: "ssh" (default) rewrites GitHub URLs to SSH (the user's origin
+# Process-scoped git config, never prompting for credentials. GitHub over SSH needs a key,
+# and private repos over HTTPS need a login. TH_GIT_PROTOCOL picks how: "ssh" (default) rewrites GitHub URLs to SSH (the user's origin
 # already uses SSH; needs a key in ssh-agent); "https" rewrites them to HTTPS and authenticates through
 # the gh CLI's login (`gh auth git-credential`). With TH_GIT_TOKEN set (CI, no SSH key) they go over
 # HTTPS with that token instead, whatever TH_GIT_PROTOCOL says.
