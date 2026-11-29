@@ -201,6 +201,58 @@ and the web UI do that at the end of a job. In CI: `pump`, `pump_setup`, `pump_s
 Go set up by `actions/setup-go`. In the web UI: "Pump (simulator)". Only emulated values are used. faketandem's
 serial number, key and history are made up.
 
+## Omnipod on the pod emulator (`--pump pod-dash`, `--pump pod-o5`)
+
+To test OmnipodKit without a pod, the app's pump can be an Omnipod DASH or an Omnipod 5 emulated by
+[pod](https://github.com/LoopKit/pod). The app is an ordinary simulator build, launched with
+[ImpossiBLE](https://github.com/mickeyl/ImpossiBLE) injected: CoreBluetooth shims that speak to the pod over a Unix
+socket instead of the radio. OmnipodKit mocks pod commands in the Simulator unless it finds ImpossiBLE, and then
+pairs, primes and runs the simulated pod as it would a real one. Pairing, the pod's setup and settings screens, and
+every command the driver sends then run for real, against the emulator.
+
+```
+./trio-test-e2e --mode simulator --branch dev --pump pod-dash                 # Trio dev; the smoke stage pairs the pod
+./trio-test-e2e --mode simulator --pr <OmnipodKit PR> --pump pod-o5 --pump-setup walk   # an Omnipod 5, left for the agent to pair
+./trio-test-e2e --app loop --mode simulator --branch next-dev --pump pod-dash           # Loop
+./trio-test-ci dev --pump pod-dash
+```
+
+| | |
+|---|---|
+| The app | needs an OmnipodKit that looks for ImpossiBLE (`OmniPumpManager.mocksPod` checks for its `CBSPeripheral` class). Trio `dev` and LoopWorkspace `next-dev` pin one (loopandlearn/OmnipodKit `next-dev`); LoopWorkspace `feat/tandem-closed-beta`, the harness's default for Loop, does not yet: use `--branch next-dev` or `--submodule OmnipodKit@next-dev`. A run checks the checkout before it builds and refuses one whose app could only mock the pod (`TH_POD_ASSUME_SUPPORTED=1` skips the check). Any configuration, and for a DASH any build: `--skip-build` works |
+| pod | built with Go from `TH_POD_REPO` (LoopKit/pod) at `--pod-ref` / `TH_POD_REF` (main), or `TH_POD_DIR` / `TH_POD_BIN`. One runs per checkout in the background (`runs/.tmp/pod.json`), with `-transport impossible`, its control panel API on a free loopback port and its own state in `runs/.tmp/pod-state.toml`, and outlives `trio-test-e2e` so the agent can use it. It serves `/tmp/impossible.sock` (`TH_POD_SOCKET`), the one socket ImpossiBLE's library connects to, so ImpossiBLE's menu bar app, g7sim or another checkout's pod must not be serving it |
+| ImpossiBLE | `build/impossible/libImpossiBLE-<hash>.dylib`, built with Xcode's clang for both simulator architectures: the commit LoopKit/g7sim's `simulator/build-impossible.sh` pins, with g7sim's patches (`TH_G7SIM_REPO`, `TH_G7SIM_REF`), which fix where ImpossiBLE behaves unlike CoreBluetooth in ways the device drivers trip on. `TH_IMPOSSIBLE_DYLIB` names one built elsewhere; `th pod library` builds it and prints its path |
+| Launch | while the pod's record stands, every simulator launch (`th launch`, the daemon's, `db exec`'s relaunch) injects the library (`SIMCTL_CHILD_DYLD_INSERT_LIBRARIES`, joined with `th versionmock`'s shim when both are set). `th pod stop` ends that, and a later run with another pump stops a pod an earlier run left. An app started any other way, such as from its icon, has no ImpossiBLE and **mocks the pod**: its screens work and the pod hears nothing |
+| `--pump pod-o5` | OmnipodKit will not begin an Omnipod 5 pairing without a controller signing key and certificate chain, which a phone downloads through App Attest and the Simulator cannot. pod's `cmd/o5keypair` makes a self-signed set (`build/pod-o5/O5Data.swift`, or `TH_POD_O5DATA`), and the build has it in the checkout's `OmnipodKit/OmnipodKit/` (a synchronized folder, so no project change) only while xcodebuild runs. It pairs with the emulator and nothing else. Every build first removes one an interrupted build left behind, so it cannot reach a phone build; a checkout's own `O5Data.swift` is used as it is and never removed. `th build --o5-data` is the same build by hand |
+| `--pump-setup preseed` (default) | the agent starts with the pod paired and running. Nothing can be seeded for a pod (pairing is a key exchange with it), so after the fake CGM the smoke stage drives the app's own setup: Add pump ▸ Omnipod, the pod type, Pair Pod, priming (about a minute), Attach Pod, the Insert Cannula slide button, Setup Complete (`th flow add-pod`, `harness/flows/omnipod.py`). The pod itself is the judge: the stage passes when the pod reports it is paired and delivering. A setup that fails is recorded like any other setup problem and left on the screen it stopped at for the agent |
+| `--pump-setup walk` | the pod is left unpaired, and the CI agent is told to pair it (`ci/agent-pod.md`, "Pairing a pod") |
+| Pod changes | a small supervisor keeps one pod running, as pod's `run.sh` does on a Raspberry Pi: a pod that crashes (`th pod crash before|after` makes it, to test unacknowledged commands) comes back with its state, and a pod deactivated in the app, which exits, is replaced by a new, unpaired pod of the same type, so the app finds one to pair. `th pod new` replaces the pod without the app being told |
+
+`th pod` controls the emulator and reads what the pod holds (`th pod --help`): `start [--mode dash|o5] [--keep]`,
+`stop [--save]`, `new`, `status [--json|--field paired]`, `log [--last N --grep RE --supervisor]`, and the pod's
+control panel actions: `reservoir U`, `age 71h30m`, `alerts low-reservoir ...|clear`, `fault occlusion|0x14|clear`,
+`crash before|after`, `ignore N`, `hangup N [--after-answering]`, `fail-connects N` (`ci/agent-pod.md` has the
+recipes), with `api` and `command` for anything else. The CI agent reaches it through the sim daemon, because the
+agent's sandbox has no network; there `pod new` works and `pod start|stop` are refused. `stop --save` writes the pod's
+status and log into the run's `pod/`, and CI and the web UI do that at the end of a job. By hand:
+
+```
+th --target sim build --branch dev            # add --o5-data for an Omnipod 5
+th --target sim install --reinstall
+th pod start                                  # --mode o5 for an Omnipod 5
+th --target sim launch --preseed-onboarding   # always th launch: it injects ImpossiBLE
+th flow add-cgm-sim ; th flow add-pod
+th pod status ; th pod reservoir 8 ; th pod fault occlusion
+th pod stop
+```
+
+In CI: `pump` `pod-dash` or `pod-o5`, with `pump_setup`; the pod's ref goes in `faketandem_ref` (the workflow is at
+24 of `workflow_dispatch`'s 25 inputs), and `trio-test-ci --pod-ref` puts it there. In the web UI: "Pump (simulator)".
+Only emulated values are used: the pod's id, lot number and keys are the emulator's. Not covered: a pod on the phone
+(over real Bluetooth pod needs a Linux radio, such as a Raspberry Pi), an Omnipod Classic (nothing simulates a
+RileyLink), and g7sim beside the pod (one provider per socket; g7sim's `impossible-mux` joins several, by hand with
+`TH_POD_SOCKET`). The pod emulates a pod's protocol, not its pump: nothing here says how a real pod delivers insulin.
+
 ## Version check and blacklist (`th versionmock`)
 
 Trio's version checker (`Trio/Sources/Services/AppVersionChecker/AppVersionChecker.swift`) fetches
@@ -344,9 +396,9 @@ Mode, and the phone unlocked while installing. Install only — driving the phon
 
 ## CLI overview (`./trio-test-harness --help`; `th` = short alias in `bin/`)
 `doctor` · `build` · `install` · `launch` · `sim {list,runtimes,install-runtime,boot,shutdown,erase,container,defaults,openurl}` ·
-`device {list,vnc-check,serve-ipa,wake,ssh,diag,vnc-restart,kill,apps}` · `faketandem {start,stop,seed,status,pairing,history,scenario,api,fault,clock,set,suspend,resume,alert,alarm,malfunction,reminder,cgmalert,cartridge,bolus,tempbasal,log,transport}` · `faceid {enroll,match,nomatch}` · `daemon {start,stop,status,restart}` · `wda {build,start,stop,status}` · `watch {pair,status,agent}` · `shot` · `tap` · `swipe` · `drag` · `scroll` · `type` · `key [--count N]` · `home` · `crown` · `tap-text` · `find` ·
+`device {list,vnc-check,serve-ipa,wake,ssh,diag,vnc-restart,kill,apps}` · `faketandem {start,stop,seed,status,pairing,history,scenario,api,fault,clock,set,suspend,resume,alert,alarm,malfunction,reminder,cgmalert,cartridge,bolus,tempbasal,log,transport}` · `pod {start,stop,new,status,log,api,command,reservoir,age,alerts,fault,crash,ignore,hangup,fail-connects,library,o5data}` · `faceid {enroll,match,nomatch}` · `daemon {start,stop,status,restart}` · `wda {build,start,stop,status}` · `watch {pair,status,agent}` · `shot` · `tap` · `swipe` · `drag` · `scroll` · `type` · `key [--count N]` · `home` · `crown` · `tap-text` · `find` ·
 `tree` · `wait-text` · `ocr` · `logs [trio|tandem|watch|all] [--count]` · `db {stores,tables,schema,query,exec}` · `oslog` · `crashes` · `files {ls,cat}` · `perf` · `run {new,current,use,note,finish,list,steps}` · `report {html,pr,markdown}` ·
-`flow {onboarding-walk,add-cgm-sim,add-pump-sim,back-home,dismiss,at-home,tandem-feature-flags,tandem-feature-flag}` · `test {smoke,version-check}` ·
+`flow {onboarding-walk,add-cgm-sim,add-pump-sim,add-pod,back-home,dismiss,at-home,tandem-feature-flags,tandem-feature-flag}` · `test {smoke,version-check}` ·
 `versionmock {set,check,log,show,reset,clear,build}`
 
 `--target`, `--app` and `--git-protocol` work before or after the subcommand (`th faketandem status --target sim`).
@@ -362,12 +414,15 @@ The typed pump wrappers over faketandem's HTTP API (`ci/agent-faketandem.md` has
 `alert|alarm|malfunction [--fault-id N]|reminder|cgmalert raise|clear NAME_OR_BIT [--message M]`, `cartridge ready|insert --units N`, `bolus start|stall|resume|abort|complete`,
 `tempbasal start|stop`, `log [--last N --message RE --count]`, `transport [--mtu N]`. `faketandem api` also turns
 `fill_tubing` into `filltubing`, matches `/api/settings/<Message>` names case-insensitively, and appends faketandem's
-valid modes, routes and fault kinds to its bare errors.
+valid modes, routes and fault kinds to its bare errors. `th pod` is the same for the Omnipod emulator
+(`pod status --field paired`; "Omnipod on the pod emulator" lists its wrappers).
 
 ## Tests
 `python -m unittest discover -s tests` (Python 3.10+, `requests` installed; no Mac, simulator or pump needed). They run the
 CLI against a stub HTTP faketandem and stub drivers (`tests/support.py`): the `wait --until` loop, field extraction,
-history filters, path normalisation, the wrappers' requests, and `--target` in both positions.
+history filters, path normalisation, the wrappers' requests, and `--target` in both positions. `tests/test_pod.py` does
+the same for the pod emulator: `th pod` against a stub pod, the supervisor around a stand-in pod binary, the Omnipod 5
+registration data's stay in the checkout, and the pairing flow over a scripted screen.
 
 `tap X Y --count 3` sends a triple tap as one gesture (WebDriverAgent's W3C actions on the simulator, one RFB burst over
 TrollVNC); `th flow tandem-feature-flag controlIQSupport` uses it to reveal TandemKit's hidden feature flag list and turn one on.
@@ -474,7 +529,8 @@ gh workflow run e2e.yml -R jwoglom/trio-test-harness -f trio=feat/tandem -f subm
   `ci/inputs.py` has the mapping onto `trio-test-e2e` flags.
 - Also: build configuration, skip onboarding, fake CGM/pump, Claude model (`claude_model`, default `sonnet`), extra
   agent focus, agent time limit, post PR comment, simulator device/runtime, Xcode, and the pump: `pump=faketandem`
-  with `pump_setup`, `pump_scenario` and `faketandem_ref` (see "Tandem pump on faketandem").
+  with `pump_setup`, `pump_scenario` and `faketandem_ref` (see "Tandem pump on faketandem"), or `pump=pod-dash` /
+  `pod-o5` with `pump_setup` (see "Omnipod on the pod emulator").
 - Every run then has Claude Code exercise what the PR describes (headless, sandboxed; prompt in `ci/agent-prompt.md`,
   live progress in its step log via `ci/agent-stream.py`), and a separate review pass pick the relevant screenshots.
 

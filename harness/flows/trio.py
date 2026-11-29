@@ -21,6 +21,8 @@ Facts (Trio dev, v0.8.4.x) these flows rely on:
   * Trio (feat/tandem-closed-beta) lists TandemKit's pump as "Tandem" in the same picker (DeviceCatalog.swift); its
     setup is TandemKit's own flow. Trio restores its pump manager from Documents/PumpManagerState.plist and reads its
     basal profile from Documents/settings/basal_profile.json (else its bundled 0.1 U/hr default).
+  * OmnipodKit's pump is "Omnipod" (Classic, DASH, 5) under Insulet in that picker (accessibility id
+    devicePickerItem-Omni); its setup is OmnipodKit's own flow (flows/omnipod.py).
 """
 from __future__ import annotations
 
@@ -35,11 +37,13 @@ from ..util import tmp_path, HarnessError, log
 
 # The flows API every app's module has (harness/apps.py picks the module): these names, step, settle, dismiss_dialogs,
 # at_home, walk_onboarding, reset_after_install, preseed_simulator, preseed_phone, offers, devices_configured,
-# add_cgm_simulator, add_pump_simulator, give_cgm_glucose, open_settings, reset_to_home, back_to_home.
+# add_cgm_simulator, add_pump_simulator, give_cgm_glucose, open_settings, open_pump_picker, OMNIPOD_ROWS,
+# reset_to_home, back_to_home.
 NAME = "Trio"
 CGM_SIMULATOR = "Glucose Simulator"
 PUMP_SIMULATOR = "Pump Simulator"
 TANDEM_PUMP = "Tandem"
+OMNIPOD_ROWS = ("devicePickerItem-Omni", "Omnipod")    # OmnipodKit's row in the pump picker: its id, else its name
 ADD_CGM = "Add CGM"
 ADD_PUMP = "Add pump"
 PROMPTS_AFTER_PRESEED = False      # a pre-seeded Trio opens on its home screen
@@ -402,11 +406,17 @@ def _add_cgm_once(drv: Driver, run: Run | None, via_settings: bool) -> None:
     _close_device_sheet(drv)
 
 
-def _add_pump_once(drv: Driver, run: Run | None, via_settings: bool) -> None:
+def open_pump_picker(drv: Driver, run: Run | None = None, *, via_settings: bool = False) -> None:
+    """The pump picker: from the home screen's "Add pump" shortcut, else (or with `via_settings`) Settings ▸ Devices ▸
+    Insulin Pump ▸ Add Pump."""
     settle(drv, run)
     if via_settings or not _open_picker_from_home(drv, run, "Add pump", 0.125):
         open_settings(drv)
         _tap_seq(drv, run, ["Devices", "Insulin Pump", "Add Pump"])
+
+
+def _add_pump_once(drv: Driver, run: Run | None, via_settings: bool) -> None:
+    open_pump_picker(drv, run, via_settings=via_settings)
     _tap_picker_row(drv, "Pump Simulator")
     time.sleep(3)
     # MockPumpManager setup: keep defaults and continue until it is dismissed

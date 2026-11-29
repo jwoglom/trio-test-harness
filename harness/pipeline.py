@@ -30,6 +30,7 @@ from pathlib import Path
 from .config import CONFIG, REPO_ROOT
 from .util import HarnessError, log
 
+PUMPS = ["simulator", "faketandem", "pod-dash", "pod-o5"]
 MODES = {"simulator": "sim", "sim": "sim",
          "rooted-vnc": "rooted-vnc", "vnc": "rooted-vnc", "device": "rooted-vnc",
          "iphone-usb": "iphone-usb", "mirror": "iphone-usb"}
@@ -154,7 +155,7 @@ def write_pr_notes(run, info: dict) -> Path:
         if pr := c.get("pr"):
             lines += [f"## Cherry-picked PR {pr['pr']}: {pr.get('title') or ''}", "", f"{pr.get('url') or ''}", "",
                       (pr.get("body") or "(no description)").strip(), ""]
-    pump = F.PUMP_SIMULATOR if info.get("pump", "simulator") == "simulator" else "the Tandem pump on faketandem"
+    pump = info.get("pump_device") or F.PUMP_SIMULATOR
     lines += ["## Test plan (fill in from the description)", "",
               f"1. Smoke: launch, home screen, {F.CGM_SIMULATOR} + {pump} (automated by trio-test-e2e).",
               "2. Exercise every user-visible change the description mentions; screenshot before/after each.",
@@ -166,12 +167,15 @@ def write_pr_notes(run, info: dict) -> Path:
 
 def stage_build(args, src: Path, info: dict):
     from . import build as B
-    log(f"== stage: build ({_app().name}{', TandemKit on the virtual pump' if args.pump == 'faketandem' else ''})")
+    from . import pod as P
+    o5 = P.mode_of(args.pump) == "o5"
+    log(f"== stage: build ({_app().name}{', TandemKit on the virtual pump' if args.pump == 'faketandem' else ''}"
+        f"{', Omnipod 5 registration data for the simulated pod' if o5 else ''})")
     virtual = B.virtual_pump_build_settings(src) if args.pump == "faketandem" else {}
     # rooted-vnc: unsigned + fake-signed IPA for AppSync; iphone-usb: real automatic signing (TH_DEVELOPER_TEAM) for devicectl
     bi = B.build(src, "sim" if args.target == "sim" else "device", configuration=args.configuration, clean=args.clean,
                  git_info=info, trollstore=(args.target == "rooted-vnc"),
-                 conditions=(B.VIRTUAL_PUMP,) if virtual else (), **virtual)
+                 conditions=(B.VIRTUAL_PUMP,) if virtual else (), o5_data=o5, **virtual)
     if virtual and B.links_thread_sanitizer(Path(bi.app_path)):
         log(f"WARNING: {bi.app_path} links the ThreadSanitizer runtime; a race it reports can freeze the app")
     return bi
@@ -204,8 +208,8 @@ def stage_install(args, bi):
 
 
 def stage_launch(args, bi, run):
-    """Launch the app with onboarding pre-seeded (or not), and faketandem, the watch and WebDriverAgent it needs.
-    `stage_home` then gets it to its home screen."""
+    """Launch the app with onboarding pre-seeded (or not), and faketandem or the pod, the watch and WebDriverAgent it
+    needs. `stage_home` then gets it to its home screen."""
     from .cli import get_driver
     app = _app()
     F = app.flows
@@ -223,8 +227,15 @@ def stage_launch(args, bi, run):
             log(f"Face ID not enrolled: {e}")
         if args.onboarding == "preseed":
             F.preseed_simulator(drv, bi.bundle_id)
+        from . import pod as P
         if args.pump == "faketandem":
             stage_faketandem(args, drv, bi, run)
+        elif P.mode_of(args.pump):
+            stage_pod(args, bi, run)
+        elif P.record():
+            # its record makes every launch inject ImpossiBLE, which would replace this run's CoreBluetooth too
+            P.stop()
+            log("stopped the pod an earlier run left: this run's pump is not a pod")
         if args.watch:
             # The Watch app goes first: Trio's phone session checks for it once, when the phone app starts.
             from . import watch as WT
@@ -329,14 +340,58 @@ def stage_faketandem(args, drv, bi, run) -> dict:
     return state
 
 
+def stage_pod(args, bi, run) -> dict:
+    """The simulated pod for the app to pair, before the app launches: the launch injects ImpossiBLE, with which the
+    app's OmnipodKit talks to the pod instead of mocking one (harness/pod.py)."""
+    from . import pod as P
+    mode = P.mode_of(args.pump)
+    log(f"== stage: pod ({P.MODES[mode]}, "
+        + ("paired by the smoke stage" if pairs_pod(args) else "left to be paired in the app") + ")")
+    if mode == "o5" and not bi.pod_o5:
+        raise HarnessError(f"the {_app().name} build at {bi.app_path} has no Omnipod 5 registration data, without which "
+                           "OmnipodKit will not begin an Omnipod 5 pairing; build it with --pump pod-o5")
+    state = P.start(mode=mode, ref=getattr(args, "pod_ref", None), reuse=getattr(args, "pod_prepared", None))
+    lines = P.summary()
+    run.update_meta(pump={"kind": "pod", "mode": mode, "setup": args.pump_setup, "paired": False,
+                          "pod": {k: state.get(k) for k in ("sha", "ref", "source")}, "at_start": lines})
+    run.log_step("pod", f"pod {state.get('sha') or ''} started ({P.MODES[mode]}): " + "; ".join(lines))
+    return state
+
+
+def pairs_pod(args) -> bool:
+    """Whether the smoke stage pairs the pod itself: a pod pump with --pump-setup preseed. Nothing can be seeded for a
+    pod (pairing is a key exchange with it), so "preseed" drives the app's own setup (harness/flows/omnipod.py)."""
+    from . import pod as P
+    return bool(P.mode_of(args.pump)) and args.pump_setup == "preseed" and not args.no_smoke
+
+
 def smoke_devices(args) -> list[str]:
     """What the smoke stage sets up: the app's simulated CGM and/or pump (Trio: Glucose Simulator, Loop: CGM Simulator;
-    both: Pump Simulator). With the faketandem pump, the CGM only: the Tandem pump is pre-paired or left to be set up."""
+    both: Pump Simulator). With the faketandem pump or a pod, the CGM only: the Tandem pump is pre-paired or left to be
+    set up, and the pod is paired after the CGM (`pairs_pod`) or left too."""
     if args.no_smoke:
         return []
     F = _app().flows
     return [n for n, off in ((F.CGM_SIMULATOR, args.no_cgm_sim),
-                             (F.PUMP_SIMULATOR, args.no_pump_sim or args.pump == "faketandem")) if not off]
+                             (F.PUMP_SIMULATOR, args.no_pump_sim or args.pump != "simulator")) if not off]
+
+
+def pair_pod(args, drv, run, problems: list[dict]) -> str:
+    """Pairs, primes and starts the pod through the app's own setup; returns the note for the smoke stage's last step.
+    A setup that fails is recorded and left on the screen it stopped at, where a job's agent can take it on."""
+    from . import pod as P
+    from .flows import omnipod as OP
+    F = _app().flows
+    name = P.MODES[P.mode_of(args.pump)]
+    try:
+        status = OP.add_pod(drv, run, F, P.mode_of(args.pump))
+    except Exception as e:  # noqa: BLE001
+        setup_problem(run, drv, problems, f"pairing the {name} pod", e)
+        return f", but the {name} pod (pod emulator) is not set up"
+    lines = P.summary(status)
+    run.update_meta(pump={**(run.meta.get("pump") or {}), "paired": True, "after_setup": lines})
+    run.log_step("pod-paired", f"{name} pod paired, primed and running: " + "; ".join(lines))
+    return f" + the {name} pod (pod emulator), paired and running"
 
 
 def _pump_connected(timeout: float = 120) -> bool:
@@ -357,7 +412,7 @@ def stage_smoke(args, drv, run, bi=None, problems: list[dict] | None = None):
     F = app.flows
     problems = [] if problems is None else problems
     want = smoke_devices(args)
-    log(f"== stage: smoke ({' + '.join(want)})")
+    log(f"== stage: smoke ({' + '.join(want + (['the pod'] if pairs_pod(args) else []))})")
     F.settle(drv, run)
     if F.devices_configured(drv):
         run.log_step("devices-present", "CGM and pump already configured from a previous install (app data kept); skipping setup")
@@ -397,6 +452,10 @@ def stage_smoke(args, drv, run, bi=None, problems: list[dict] | None = None):
                                  "`th faketandem status` and `th logs tandem`")
     elif args.pump == "faketandem":
         pump_note = "; the Tandem pump (faketandem) is left for the setup walk"
+    elif pairs_pod(args):
+        pump_note = pair_pod(args, drv, run, problems)
+    elif args.pump != "simulator":
+        pump_note = "; the pod (pod emulator) is left for the setup walk"
     time.sleep(4)
     F.settle(drv, run)
     F.step(run, drv, "home-with-devices", f"Home with {' + '.join(want)}{pump_note}")
@@ -464,7 +523,7 @@ def stage_comment(args, run, pr_url: str | None) -> None:
     print(post_to_pr(run, pr_url, mode="comment", artifact_url=args.artifact_url))
 
 
-def hand_off_to_agent(run, pr_url: str | None, mode: str, *, watch: bool = False, pump: bool = False) -> None:
+def hand_off_to_agent(run, pr_url: str | None, mode: str, *, watch: bool = False, pump: str = "simulator") -> None:
     claude = shutil.which("claude")
     if not claude:
         raise HarnessError("claude CLI not found on PATH")
@@ -480,7 +539,11 @@ def hand_off_to_agent(run, pr_url: str | None, mode: str, *, watch: bool = False
                  if watch else "")
               + (" The pump is a Tandem Mobi emulated by faketandem (trio-fake-devices skill, faketandem section): "
                  "`./trio-test-harness faketandem status` says what it holds; pr.md says whether it is pre-paired or "
-                 "left for you to set up in the app." if pump else ""))
+                 "left for you to set up in the app." if pump == "faketandem" else "")
+              + (" The pump is an Omnipod emulated by pod (trio-fake-devices skill, pod section): "
+                 "`./trio-test-harness pod status` says what it holds; pr.md says whether trio-test-e2e paired it or "
+                 "left it for you to pair in the app. Always start the app with `./trio-test-harness launch`: a tap "
+                 "on its icon starts it without ImpossiBLE, and it then mocks the pod." if pump.startswith("pod-") else ""))
     from . import rounds as R
     prompt += R.agent_notes(run.path, job=False)
     os.execv(claude, [claude, prompt])
@@ -502,7 +565,18 @@ def run_stages(args):
         print(json.dumps(info, indent=2, default=str)); return 0, None, None, None
     info["devices"] = decide_devices(args, info, src)
     rounds_meta = decide_rounds(args, info, src) if args.pump == "faketandem" else None
+    from . import pod as P
+    if P.mode_of(args.pump):
+        # before the build: an OmnipodKit that always mocks the pod in the Simulator would never reach this one
+        P.check_source(src, _app().name)
+        kind = P.MODES[P.mode_of(args.pump)]
+        info["pump_device"] = f"the {kind} pod on the pod emulator"
+        info["pump"] = f"{kind} on the pod emulator, " + ("paired through the app's setup by trio-test-e2e"
+                                                          if pairs_pod(args) else "to be paired in the app")
+        # the pod and ImpossiBLE's library are built now: neither waits for the app's build to say it cannot be
+        args.pod_prepared = P.prepare(args.pod_ref)
     if args.pump == "faketandem":
+        info["pump_device"] = "the Tandem pump on faketandem"
         info["pump"] = (f"Tandem on faketandem, {'pre-paired' if args.pump_setup == 'preseed' else 'to be set up in the app'}"
                         + (f", scenario {args.pump_scenario}" if args.pump_scenario and not rounds_meta else ""))
         if rounds_meta:
@@ -515,8 +589,8 @@ def run_stages(args):
     app = _app()
     if app.key != "trio":
         name = f"{app.key}-{name}"
-    if args.pump == "faketandem":
-        name += "-faketandem"
+    if args.pump != "simulator":
+        name += f"-{args.pump}"
     run = Run.new(f"{name}-{args.target}", {"target": args.target, "mode": args.mode, "app": app.key, "watch": args.watch,
                                              "devices": info.get("devices"),
                                              "title": f"{app.name} test: {info.get('pr_title') or info.get('branch') or 'in-place'} ({args.mode})",
@@ -549,7 +623,7 @@ def run_stages(args):
         stage_home(args, drv, run)
     except Exception as e:  # noqa: BLE001
         setup_problem(run, drv, problems, f"reaching {app.name}'s home screen", e)
-    if smoke_devices(args):
+    if smoke_devices(args) or pairs_pod(args):
         first = len(run.steps())
         try:
             stage_smoke(args, drv, run, bi, problems)
@@ -561,6 +635,8 @@ def run_stages(args):
     want = smoke_devices(args)
     if args.pump == "faketandem" and args.pump_setup == "preseed" and want:
         want.append("Tandem pump (faketandem)")
+    if (run.meta.get("pump") or {}).get("paired"):
+        want.append(f"{P.MODES[P.mode_of(args.pump)]} pod (pod emulator)")
     if problems:
         run.finish("partial", f"{app.name} launched, but its setup did not finish: "
                    + "; ".join(f"{p['what']}: {p['error']}" for p in problems))
@@ -610,12 +686,16 @@ def main(argv=None) -> int:
     p.add_argument("--watch-wrist", choices=["left", "right"])
     p.add_argument("--watch-crown", choices=["left", "right"], help="the side the Digital Crown is on")
     p.add_argument("--watch-text-size", metavar="SIZE", help="watch text size (`th watch settings --help`)")
-    p.add_argument("--pump", choices=["simulator", "faketandem"], default="simulator",
+    p.add_argument("--pump", choices=PUMPS, default="simulator",
                    help="simulator (default): the app's Pump Simulator. faketandem: a Tandem Mobi emulated by faketandem, "
-                        "with TandemKit built on its virtual pump (simulator, Debug; harness/faketandem.py)")
+                        "with TandemKit built on its virtual pump (simulator, Debug; harness/faketandem.py). pod-dash, "
+                        "pod-o5: an Omnipod DASH or Omnipod 5 emulated by LoopKit/pod, which the app's OmnipodKit "
+                        "reaches through ImpossiBLE, injected at launch (simulator; harness/pod.py)")
     p.add_argument("--pump-setup", choices=["preseed", "walk"], default="preseed",
                    help="with --pump faketandem: preseed (default) starts the app with the pump already paired; walk "
-                        "leaves it to be added and paired in the app (the agent walks TandemKit's setup)")
+                        "leaves it to be added and paired in the app (the agent walks TandemKit's setup). With a pod: "
+                        "preseed has the smoke stage pair, prime and start the pod through the app's own setup "
+                        "(nothing can be seeded: pairing is a key exchange with the pod); walk leaves the pod unpaired")
     p.add_argument("--pump-scenario", metavar="NAME[,NAME...]|auto",
                    help="with --pump faketandem: hours of pump use replayed before the app connects (faketandem "
                         "-scenario): a preset (" + ", ".join(SCENARIOS) + ") or a scenario JSON file. Several, "
@@ -624,6 +704,8 @@ def main(argv=None) -> int:
                         "the app (walk) for the ones that test history dating")
     p.add_argument("--faketandem-ref", metavar="REF",
                    help="faketandem branch, tag or sha to build (default $TH_FAKETANDEM_REF, else main)")
+    p.add_argument("--pod-ref", metavar="REF",
+                   help="with a pod pump: the branch or tag of LoopKit/pod to build (default $TH_POD_REF, else main)")
     p.add_argument("--skip-build", action="store_true", help="reuse build/last-build.json")
     p.add_argument("--skip-install", action="store_true")
     p.add_argument("--no-smoke", action="store_true", help="stop after reaching the home screen")
@@ -657,8 +739,16 @@ def main(argv=None) -> int:
     if args.pump == "faketandem" and (args.target != "sim" or args.configuration != "Debug"):
         raise HarnessError("--pump faketandem needs --mode simulator and a Debug build: TandemKit's virtual pump replaces "
                            "CoreBluetooth only in a Debug build, and faketandem is reached over the Mac's loopback")
-    if args.pump != "faketandem" and (args.pump_scenario or args.pump_setup != "preseed"):
-        raise HarnessError("--pump-setup and --pump-scenario are for --pump faketandem")
+    from . import pod as POD
+    if POD.mode_of(args.pump) and args.target != "sim":
+        raise HarnessError(f"--pump {args.pump} needs --mode simulator: the pod is served to the app through "
+                           "ImpossiBLE, which replaces CoreBluetooth in the iOS Simulator only")
+    if args.pump != "faketandem" and args.pump_scenario:
+        raise HarnessError("--pump-scenario is for --pump faketandem (the pod emulator replays no pump history)")
+    if args.pump == "simulator" and args.pump_setup != "preseed":
+        raise HarnessError("--pump-setup is for --pump faketandem, pod-dash or pod-o5")
+    if args.pod_ref and not POD.mode_of(args.pump):
+        raise HarnessError("--pod-ref is for --pump pod-dash or pod-o5")
     from . import rounds as R
     args.pump_scenarios = R.parse(args.pump_scenario)    # a typo fails now, not after the build; settled after checkout
     if args.watch_model and args.target == "sim":
@@ -686,7 +776,7 @@ def main(argv=None) -> int:
         args.agent = (not inside_claude) and _tty() and shutil.which("claude") is not None
     if args.agent and not inside_claude:
         stage_comment(args, run, pr_url) if args.comment == "auto" else None
-        hand_off_to_agent(run, pr_url, args.mode, watch=args.watch, pump=args.pump == "faketandem")   # execs claude; the PR-comment question is asked there
+        hand_off_to_agent(run, pr_url, args.mode, watch=args.watch, pump=args.pump)   # execs claude; the PR-comment question is asked there
     stage_comment(args, run, pr_url)
     print("\nNext (Claude / trio-test-e2e skill): read pr.md, exercise the described changes with ./trio-test-harness, then publish "
           "report.html as an Artifact and `./trio-test-harness report pr <PR> --artifact-url <link>` if the user agrees.")

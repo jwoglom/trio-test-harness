@@ -61,6 +61,13 @@ The phone driver cannot kill or launch by bundle id: use the App Switcher / Spot
   → double tap → code prompt), an alert to turn Control-IQ off if the pump runs it, Load Pump History (TandemKit#609),
   and setup complete. faketandem's side: `th faketandem status|history|pairing|api` (trio-fake-devices skill). Relaunch
   only with `th launch`.
+- **Omnipod on the pod emulator** (`--pump pod-dash|pod-o5`): the picker row is **Omnipod** under Insulet
+  (`devicePickerItem-Omni`). OmnipodKit's setup screens are Pod Setup, Expiration Reminder, Low Reservoir, Insulin
+  Type, Pod Type (choose the type, Confirm Pod Type), Pair Pod (its one button reads Pair Pod ▸ Pairing... ▸ Priming...
+  ▸ Continue), Attach Pod (Continue, then Confirm in an alert), Insert Cannula (a slide button: `th drag` from the
+  thumb at its left end to its right end), Check Cannula (Yes) and Setup Complete (Finish Setup). `th flow add-pod`
+  walks them. The pod's side: `th pod status|log|reservoir|age|alerts|fault|crash|new` (trio-fake-devices skill).
+  Relaunch only with `th launch`: from its icon the app mocks the pod.
 - **TandemKit feature flags** (Control-IQ Support is off by default): Settings ▸ Devices ▸ Insulin Pump ▸ Tandem Mobi ▸
   View Debug Options ▸ Feature Flags. While every flag is at its default the screen shows only the pump image and "No
   feature flags changed."; a triple tap on the image lists them. `th flow tandem-feature-flag controlIQSupport` goes there

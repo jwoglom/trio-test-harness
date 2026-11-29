@@ -282,7 +282,9 @@ def shown_steps(run: Run) -> list[dict]:
 
 def setup_note(run: Run) -> str | None:
     a, b = _hidden_range(run)
-    return (f"{b - a} Glucose Simulator + Pump Simulator setup steps are not shown; "
+    # with an emulated pod the same range holds the pod's pairing (pipeline.pair_pod)
+    what = "fake CGM + pod pairing" if (run.meta.get("pump") or {}).get("kind") == "pod" else "Glucose Simulator + Pump Simulator"
+    return (f"{b - a} {what} setup steps are not shown; "
             "their screenshots are in the run artifact.") if b > a else None
 
 

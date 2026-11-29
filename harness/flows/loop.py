@@ -17,6 +17,7 @@ Facts (LoopWorkspace dev and feat/tandem-closed-beta) these flows rely on:
     Pre-Meal Targets, Bolus, Workout Targets, Settings) only the accessibility tree has.
   * The HUD's "Add CGM" / "Add Pump" opens an action sheet of that title listing the plugins; "CGM Simulator" and
     "Pump Simulator" are set up at once, with no screens. Settings (toolbar) offers the same choosers; "Done" closes it.
+    OmnipodKit's plugin is "Omnipod" there (LoopWorkspace next-dev); its setup is flows/omnipod.py.
   * A new CGM Simulator has no glucose model, so no readings: on the simulator `give_cgm_glucose` writes a sine curve
     into Documents/CGMManagerState.plist and relaunches Loop; on a phone, tap its HUD ▸ Simulator Settings ▸ Model.
 """
@@ -36,6 +37,7 @@ NAME = "Loop"
 CGM_SIMULATOR = "CGM Simulator"
 PUMP_SIMULATOR = "Pump Simulator"
 TANDEM_PUMP = "Tandem"
+OMNIPOD_ROWS = ("Omnipod",)        # OmnipodKit's row in the Add Pump chooser (its plugin's PumpManagerDisplayName)
 ADD_CGM = "Add CGM"
 ADD_PUMP = "Add Pump"
 PROMPTS_AFTER_PRESEED = True       # Loop asks for its permissions after onboarding, which walk_onboarding answers
@@ -387,7 +389,8 @@ def back_to_home(drv: Driver, hops: int = 4) -> None:
         time.sleep(0.8)
 
 
-def _add_once(drv: Driver, run: Run | None, via_settings: bool, add: str, row: str, kind: str) -> None:
+def _open_chooser(drv: Driver, run: Run | None, via_settings: bool, add: str, kind: str) -> None:
+    """The HUD's "Add CGM" / "Add Pump" chooser, or with `via_settings` (or nothing to add on the HUD) Settings' own."""
     settle(drv, run)
     if via_settings or not offers(drv, add):
         open_settings(drv)
@@ -399,6 +402,14 @@ def _add_once(drv: Driver, run: Run | None, via_settings: bool, add: str, row: s
         drv.tap_text(add)
     time.sleep(1.5)
     step(run, drv, f"{kind}-chooser", f"'{add}' chooser")
+
+
+def open_pump_picker(drv: Driver, run: Run | None = None, *, via_settings: bool = False) -> None:
+    _open_chooser(drv, run, via_settings, ADD_PUMP, "pump")
+
+
+def _add_once(drv: Driver, run: Run | None, via_settings: bool, add: str, row: str, kind: str) -> None:
+    _open_chooser(drv, run, via_settings, add, kind)
     _tap_picker_row(drv, row)
     time.sleep(3)
     settle(drv, run)

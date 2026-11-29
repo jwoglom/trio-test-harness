@@ -23,6 +23,7 @@ from pathlib import Path
 
 from .appdebug import REMOTE as DEBUG_CALLS
 from .faketandem import REMOTE as FAKETANDEM_CALLS
+from .pod import REMOTE as POD_CALLS
 from .triodocs import REMOTE as DOCS_CALLS
 from .config import REPO_ROOT, daemon_socket
 from .driver import Driver, UINode
@@ -206,6 +207,9 @@ def _serve_connection(conn, drv, target, _shutdown):
                     elif method in FAKETANDEM_CALLS:  # `th faketandem`: faketandem's API is TCP, which the sandbox denies
                         from . import faketandem
                         resp = {"ok": True, "result": _encode(getattr(faketandem, method)(target, *args, **kwargs))}
+                    elif method in POD_CALLS:         # `th pod`: the same, and a new pod has to start out here
+                        from . import pod
+                        resp = {"ok": True, "result": _encode(getattr(pod, method)(target, *args, **kwargs))}
                     elif method == "shutdown":
                         f.write(b'{"ok": true, "result": "bye"}\n'); f.flush()
                         _shutdown()

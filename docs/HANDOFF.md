@@ -294,6 +294,49 @@ until merged: pass `--faketandem-ref` until then).
   gained `alert|alarm|malfunction|reminder|cgmalert raise|clear` and `cartridge ready|insert` (faketandem's alerts and
   cartridge-change API), with cookbook entries for them, the refusals and `connection.subscribed`. Stub faketandem only.
 
+## Omnipod on the pod emulator (`--pump pod-dash|pod-o5`, 2026-11-29): nothing has run on a Mac yet
+The app's OmnipodKit against LoopKit/pod, an Omnipod DASH / Omnipod 5 emulator, through ImpossiBLE injected at launch
+(README "Omnipod on the pod emulator"; `harness/pod.py`, `harness/podcli.py`, `harness/flows/omnipod.py`,
+`ci/agent-pod*.md`). Written in a Linux session with no Mac, from pod's README and source, g7sim's ImpossiBLE build
+script, and OmnipodKit at the commit Trio dev pins (loopandlearn/OmnipodKit 6fdf0e0).
+- Which apps can use it: OmnipodKit talks to a pod in the Simulator only where `OmniPumpManager.mocksPod` looks for
+  ImpossiBLE's `CBSPeripheral`. Read on 2026-11-29: Trio `dev` (6fdf0e0) and LoopWorkspace `next-dev` (dc8b923) have
+  it; LoopWorkspace `feat/tandem-closed-beta` (0c6d68b) and LoopKit/OmnipodKit's own branches do not. `pod.check_source`
+  refuses the others before the build.
+- Verified on Linux, without a simulator: `th pod start` fetching and building pod `main` (b941618) with Go, and every
+  `th pod` subcommand against that real pod (`status`, `reservoir`, `age`, `alerts`, `fault`, `crash`, `ignore`,
+  `hangup`, `fail-connects`, `command`, `api`, `log`, `new --mode o5`, `stop --save`); a hand-written ImpossiBLE
+  client (hello + scan on `/tmp/impossible.sock`) got the pod's advertisement; the supervisor restarting a killed pod;
+  `th pod o5data` (pod's `cmd/o5keypair -swift`); the pipeline's `stage_pod` and `pair_pod` with the app's side
+  stubbed; `tests/test_pod.py` (the CLI against a stub pod, the supervisor around a stand-in binary, O5Data.swift's
+  stay in the checkout, `flow add-pod` over a scripted screen).
+- Found on the way: pod b941618 restored from the state file of a pod that was never paired reports itself paired
+  (its empty `ltk` array comes back as a key), and then waits for a session instead of a pairing. The supervisor
+  therefore replaces an unpaired pod that exited with a new one instead of restoring it (`pod.paired`), and
+  `pod start --keep` refuses one. Worth reporting to LoopKit/pod.
+- **Never run, in the order to try them on the Mac:**
+  1. `th pod library`: g7sim's patches applied with `git apply` to the ImpossiBLE commit its script pins, compiled
+     for arm64 and x86_64 (g7sim's own script builds arm64 alone), ad hoc signed.
+  2. `th pod start`, `th --target sim launch`: that `SIMCTL_CHILD_DYLD_INSERT_LIBRARIES` loads the library into Trio
+     (`th pod log` should show the app's bundle id "connected" with ImpossiBLE's version) and that Trio dev's
+     OmnipodKit then stops mocking. pod's README documents exactly this for Loop on LoopWorkspace next-dev.
+  3. `th flow add-pod`: every label and the screen order are from OmnipodKit's source. Least certain: Trio's picker
+     row (`devicePickerItem-Omni`, else "Omnipod"); whether the action button's accessibility identifier
+     (`button_next_action`) is what WebDriverAgent reports as its name, with the state in its label; the Insert Cannula
+     slide button (`drag` from 12% to 94% of the screen's width with a 0.3 s hold, then a plain swipe on the second
+     try); and whether Trio swaps OmnipodKit's setup for the pod's settings screen once the pump manager is created,
+     as it does for TandemKit when the setup starts from Settings ▸ Devices (the flow taps that screen's "Pair Pod"
+     and goes on, but has not seen it).
+  4. `--pump pod-o5`: that O5Data.swift in `OmnipodKit/OmnipodKit/` is compiled without a project change (the pinned
+     project lists that folder as a synchronized root group), that the app then shows "Ready to pair with an Omnipod
+     5 Pod.", and the Omnipod 5 pairing itself.
+  5. `trio-test-e2e --pump pod-dash` end to end, then CI (`pump: pod-dash`; the workflow's new expressions and its
+     "Stop the pod" step) and the web UI's two new pump options and "pod ref" field.
+  6. Loop: `--app loop --branch next-dev --pump pod-dash` (the harness has only built Loop's `feat/tandem-closed-beta`).
+- Not done: starting with a pod already paired without driving the UI (it would mean writing OmnipodKit's
+  PumpManagerState and pod's state file to match: keys, sequence numbers, the pod's progress); g7sim as the CGM
+  beside the pod (needs g7sim's `impossible-mux` on the socket); pump history scenarios (pod replays none).
+
 ## Still unverified
 - `th versionmock` / `th test version-check` (`harness/versionmock.py`, `harness/shims/THVersionMock.m`, 2026-11-23,
   for nightscout/Trio#1798's blacklist entries by branch and SHA): written in a Linux session with no Mac. Checked: the

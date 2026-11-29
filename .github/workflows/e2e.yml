@@ -7,6 +7,9 @@
 # pump=faketandem runs the app's TandemKit against faketandem, a Tandem Mobi emulator (harness/faketandem.py):
 #   gh workflow run e2e.yml -R jwoglom/trio-test-harness -f trio=feat/tandem-closed-beta -f pump=faketandem \
 #     -f pump_setup=walk -f pump_scenario=recent-doses
+# pump=pod-dash or pod-o5 runs the app's OmnipodKit against pod, an Omnipod DASH / Omnipod 5 emulator (harness/pod.py):
+#   gh workflow run e2e.yml -R jwoglom/trio-test-harness -f trio=dev -f pump=pod-dash
+#   gh workflow run e2e.yml -R jwoglom/trio-test-harness -f app=loop -f trio=next-dev -f pump=pod-o5 -f pump_setup=walk
 # comment_on_run tests nothing: it posts an earlier run's comment, with its screenshots, to the PR named in trio or
 # submodules. Without comment_body the comment is generated from that run (`trio-test-harness report pr`); with it,
 # comment_body is posted instead (`report pr --body`):
@@ -14,7 +17,7 @@
 #   gh workflow run e2e.yml -R jwoglom/trio-test-harness -f submodules=jwoglom/TandemKit#609 \
 #     -f comment_on_run=40232151326 -F comment_body=@comment.md
 name: Trio e2e (simulator)
-run-name: "${{ inputs.comment_on_run && format('comment from e2e run {0}: ', inputs.comment_on_run) || '' }}e2e${{ inputs.app == 'loop' && ' (Loop)' || '' }}: ${{ inputs.trio || (!inputs.submodules && 'dev') || '' }}${{ inputs.trio && inputs.submodules && ' + ' || '' }}${{ inputs.submodules }}${{ inputs.pump == 'faketandem' && format(' (faketandem, {0})', inputs.pump_setup) || '' }}"
+run-name: "${{ inputs.comment_on_run && format('comment from e2e run {0}: ', inputs.comment_on_run) || '' }}e2e${{ inputs.app == 'loop' && ' (Loop)' || '' }}: ${{ inputs.trio || (!inputs.submodules && 'dev') || '' }}${{ inputs.trio && inputs.submodules && ' + ' || '' }}${{ inputs.submodules }}${{ inputs.pump && inputs.pump != 'simulator' && format(' ({0}, {1})', inputs.pump, inputs.pump_setup) || '' }}"
 
 on:
   workflow_dispatch:
@@ -46,16 +49,16 @@ on:
         type: boolean
         default: true
       smoke:
-        description: "After launch, add the fake CGM and the Pump Simulator (only the fake CGM when pump is faketandem). Off: stop at the home screen"
+        description: "After launch, add the fake CGM and the Pump Simulator (with faketandem or a pod: the fake CGM, and pump_setup's part). Off: stop at the home screen"
         type: boolean
         default: true
       pump:
-        description: "Pump to test with: simulator (the app's built-in Pump Simulator) or faketandem (an emulated Tandem Mobi; Debug builds only)"
+        description: "Pump to test with: simulator (the app's built-in Pump Simulator), faketandem (an emulated Tandem Mobi; Debug builds only), or pod-dash / pod-o5 (an emulated Omnipod DASH / Omnipod 5 pod; needs an OmnipodKit with ImpossiBLE support: Trio dev, LoopWorkspace next-dev)"
         type: choice
-        options: [simulator, faketandem]
+        options: [simulator, faketandem, pod-dash, pod-o5]
         default: simulator
       pump_setup:
-        description: "faketandem only: preseed (the app starts with the pump already paired) or walk (the agent pairs it in the app)"
+        description: "faketandem or a pod: preseed (the agent starts with the pump already paired: seeded for faketandem, paired through the app's setup by the smoke stage for a pod) or walk (the agent pairs it in the app)"
         type: choice
         options: [preseed, walk]
         default: preseed
@@ -68,8 +71,9 @@ on:
       pump_scenarios:
         description: "faketandem only: several presets, comma-separated, tested one after another in this job, each from a new pump and a reinstalled app, with an agent pass each (overrides pump_scenario; at most 6)"
         type: string
+      # The emulator's ref, whichever the pump is: workflow_dispatch takes at most 25 inputs, and this is the 24th field.
       faketandem_ref:
-        description: "faketandem branch, tag or commit to build (blank: main)"
+        description: "faketandem branch, tag or commit to build (blank: main). With a pod pump: the LoopKit/pod branch or tag instead"
         type: string
       devices:
         description: "Devices: phone (the iPhone app only), phone+watch (also the app's Watch app on a paired watch simulator), or auto (a small model decides from the app's and submodules' PRs)"
@@ -185,9 +189,10 @@ jobs:
           uv venv --quiet .venv
           uv pip install --quiet --python .venv/bin/python -r requirements.txt
 
-      # faketandem is built from source (TH_FAKETANDEM_REF) with Go.
+      # faketandem (TH_FAKETANDEM_REF) and pod (TH_POD_REF) are built from source with Go; pod-o5's registration data
+      # is generated with it too.
       - name: Set up Go
-        if: inputs.pump == 'faketandem'
+        if: inputs.pump == 'faketandem' || startsWith(inputs.pump, 'pod-')
         uses: actions/setup-go@v5
         with:
           go-version: stable
@@ -218,6 +223,9 @@ jobs:
             if [ -n "$IN_PUMP_SCENARIOS" ]; then args+=(--pump-scenario "$IN_PUMP_SCENARIOS")
             elif [ -n "$IN_PUMP_SCENARIO" ] && [ "$IN_PUMP_SCENARIO" != none ]; then args+=(--pump-scenario "$IN_PUMP_SCENARIO"); fi
             [ -z "$IN_FAKETANDEM_REF" ] || args+=(--faketandem-ref "$IN_FAKETANDEM_REF")
+          elif [[ "$IN_PUMP" == pod-* ]]; then
+            args+=(--pump "$IN_PUMP" --pump-setup "$IN_PUMP_SETUP")
+            [ -z "$IN_FAKETANDEM_REF" ] || args+=(--pod-ref "$IN_FAKETANDEM_REF")
           fi
           # The runner's bash has -e; keep going so the run dir is recorded even when the run fails.
           rc=0
@@ -248,11 +256,15 @@ jobs:
           # The prompt of one agent pass. With several pump scenarios (harness/rounds.py) each pass gets its own: the
           # round's pump setup, its faketandem notes, what preparing it left undone, and which round it is.
           build_prompt() {
-            local setup pump smoke_note extra
+            local setup pump smoke_note extra paired
             setup=$(RUN_DIR="$RUN_DIR" .venv/bin/python -c 'import json, os, pathlib; print((json.loads((pathlib.Path(os.environ["RUN_DIR"]) / "run.json").read_text()).get("pump") or {}).get("setup") or "")' || echo "$IN_PUMP_SETUP")
             pump="Pump Simulator"
             if [ "$IN_PUMP" = faketandem ]; then
               pump="Tandem pump on faketandem ($([ "$setup" = walk ] && echo "not set up yet: you walk its setup" || echo "already paired"); see below)"
+            elif [[ "$IN_PUMP" == pod-* ]]; then
+              # whether the smoke stage's pairing went through (run.json), not what was asked for
+              paired=$(RUN_DIR="$RUN_DIR" .venv/bin/python -c 'import json, os, pathlib; print(str(bool((json.loads((pathlib.Path(os.environ["RUN_DIR"]) / "run.json").read_text()).get("pump") or {}).get("paired"))).lower())' || echo false)
+              pump="$([ "$IN_PUMP" = pod-o5 ] && echo "Omnipod 5" || echo "Omnipod DASH") pod on the pod emulator ($([ "$paired" = true ] && echo "paired and running" || echo "not paired yet: you pair it in the app"); see below)"
             fi
             smoke_note=$([ "$IN_SMOKE" = true ] && echo ", with the $cgm and the $pump" || true)
             extra=$([ -n "$IN_AGENT_INSTRUCTIONS" ] && printf '\nFocus from the person who started this run:\n%s\n' "$IN_AGENT_INSTRUCTIONS" || true)
@@ -261,6 +273,8 @@ jobs:
             # The notes are optional: one whose helper fails is left out with a warning, and the agent still runs.
             # the faketandem pump: what it is, its commands and how this run set it up (ci/agent-faketandem*.md)
             extra="$extra$(RUN_DIR="$RUN_DIR" .venv/bin/python -c 'import os; from harness import faketandem; print(faketandem.agent_notes(os.environ["RUN_DIR"]))' || echo "::warning::the faketandem notes failed" >&2)"
+            # the simulated pod: what it is, its commands, how to pair one (ci/agent-pod*.md)
+            extra="$extra$(RUN_DIR="$RUN_DIR" .venv/bin/python -c 'import os; from harness import pod; print(pod.agent_notes(os.environ["RUN_DIR"]))' || echo "::warning::the pod notes failed" >&2)"
             # which pump scenario this pass tests, of several (harness/rounds.py)
             extra="$extra$(RUN_DIR="$RUN_DIR" .venv/bin/python -c 'import os; from harness import rounds; print(rounds.agent_notes(os.environ["RUN_DIR"]))' || echo "::warning::the rounds notes failed" >&2)"
             # what trio-test-e2e's setup left undone after the launch (harness/pipeline.py setup_notes)
@@ -330,6 +344,15 @@ jobs:
         run: |
           if [ -n "$RUN_DIR" ]; then ./trio-test-harness faketandem stop --save --run "$RUN_DIR"
           else ./trio-test-harness faketandem stop; fi
+
+      # The pod's side of the run (its status and log) goes into the run directory.
+      - name: Stop the pod
+        if: always() && startsWith(inputs.pump, 'pod-')
+        env:
+          RUN_DIR: ${{ steps.e2e.outputs.run_dir }}
+        run: |
+          if [ -n "$RUN_DIR" ]; then ./trio-test-harness pod stop --save --run "$RUN_DIR"
+          else ./trio-test-harness pod stop; fi
 
       # A separate Claude pass, with no memory of the test session, reads the whole run (PR, steps, notes, the
       # tester's findings), looks at the screenshots and picks only the relevant ones; report.html and the PR

@@ -16,6 +16,19 @@ from .util import HarnessError, log, run, which
 from . import xcode
 
 
+def merge_launch_env(*envs: dict[str, str]) -> dict[str, str]:
+    """One environment from several: a later value replaces an earlier one, except DYLD_INSERT_LIBRARIES, a
+    colon-separated list that every library asked for joins."""
+    out: dict[str, str] = {}
+    for env in envs:
+        for k, v in env.items():
+            if k == "DYLD_INSERT_LIBRARIES" and out.get(k) and v not in out[k].split(":"):
+                out[k] = f"{out[k]}:{v}"
+            else:
+                out[k] = v
+    return out
+
+
 class SimulatorDriver(Driver):
     kind = "sim"
 
@@ -156,9 +169,11 @@ class SimulatorDriver(Driver):
         if terminate_first:
             self._simctl(["terminate", self.udid, bundle_id], check=False, quiet=True)
         # simctl passes SIMCTL_CHILD_* on to the app without the prefix: a virtual-pump build finds faketandem there,
-        # and a `th versionmock set` loads its shim (DYLD_INSERT_LIBRARIES) into the app it was set for
-        from . import faketandem, versionmock
-        app_env = {**faketandem.launch_env(), **versionmock.simulator_launch_env(self, bundle_id)}
+        # a `th versionmock set` loads its shim (DYLD_INSERT_LIBRARIES) into the app it was set for, and a pod
+        # (harness/pod.py) has ImpossiBLE injected the same way, so OmnipodKit talks to it instead of mocking one
+        from . import faketandem, pod, versionmock
+        app_env = merge_launch_env(faketandem.launch_env(), versionmock.simulator_launch_env(self, bundle_id),
+                                   pod.launch_env())
         child = {f"SIMCTL_CHILD_{k}": v for k, v in app_env.items()}
         run(["xcrun", "simctl", "launch", self.udid, bundle_id], env={**self._env, **child})
 

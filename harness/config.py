@@ -69,6 +69,16 @@ DEFAULTS = {
     "TH_FAKETANDEM_REF": "main",      # its branch, tag or sha (--faketandem-ref)
     "TH_FAKETANDEM_DIR": "",          # a local faketandem checkout to build instead
     "TH_FAKETANDEM_BIN": "",          # a faketandem binary to run instead of building one
+    "TH_POD_REPO": "LoopKit/pod",     # --pump pod-dash|pod-o5: the Omnipod emulator, built with Go from here
+    "TH_POD_REF": "main",             # its branch or tag (--pod-ref)
+    "TH_POD_DIR": "",                 # a local pod checkout to build instead
+    "TH_POD_BIN": "",                 # a pod binary to run instead of building one
+    "TH_POD_SOCKET": "",              # the Unix socket the pod serves; blank = /tmp/impossible.sock, the one ImpossiBLE uses
+    "TH_POD_O5DATA": "",              # an O5Data.swift to build into OmnipodKit for pod-o5 instead of generating one
+    "TH_POD_ASSUME_SUPPORTED": "",    # 1: build for a pod although the checkout's OmnipodKit shows no ImpossiBLE support
+    "TH_G7SIM_REPO": "LoopKit/g7sim", # where ImpossiBLE's pin and patches come from (simulator/build-impossible.sh)
+    "TH_G7SIM_REF": "main",
+    "TH_IMPOSSIBLE_DYLIB": "",        # a libImpossiBLE.dylib (iOS Simulator) to inject instead of building one
     "TH_RUNS_DIR": str(REPO_ROOT / "runs"),
     "TH_DERIVED_DATA": str(Path.home() / "Library/Developer/Xcode/DerivedData/trio-test-harness"),
     "TH_BUILD_DIR": str(REPO_ROOT / "build"),
