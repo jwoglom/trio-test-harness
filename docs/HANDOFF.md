@@ -272,7 +272,8 @@ until merged: pass `--faketandem-ref` until then).
 - TandemKit's feature flags: `ci/agent-tandemkit-flags.md` goes into every faketandem run's agent notes, with the
   flags read from the build's TandemKit (`flows/tandemkit.py` `known_flags`), so a flag a PR adds is listed and
   `flow tandem-feature-flag` takes it. 42516779754's agent never found Manual Temp Basal Support.
-- `report pr --body` and the e2e workflow's `comment_on_run`/`comment_body`: verified by run 40267059203, which posted a
+- `report pr --body` and the e2e workflow's `comment_on_run`/`comment_body` (since 2026-11-29 `e2e-comment.yml`'s
+  `run_id`/`body`): verified by run 40267059203, which posted a
   written comment on jwoglom/TandemKit#609 with 14 of run 40263901771's screenshots uploaded inline, and again by run
   40289321649 for run 40279063228. `comment_on_run` without `comment_body` (the comment generated from the run, as
   `post_comment` writes it) is not verified in CI yet; `report markdown --run` gives that comment for run 42442132840's
@@ -330,12 +331,34 @@ script, and OmnipodKit at the commit Trio dev pins (loopandlearn/OmnipodKit 6fdf
   4. `--pump pod-o5`: that O5Data.swift in `OmnipodKit/OmnipodKit/` is compiled without a project change (the pinned
      project lists that folder as a synchronized root group), that the app then shows "Ready to pair with an Omnipod
      5 Pod.", and the Omnipod 5 pairing itself.
-  5. `trio-test-e2e --pump pod-dash` end to end, then CI (`pump: pod-dash`; the workflow's new expressions and its
-     "Stop the pod" step) and the web UI's two new pump options and "pod ref" field.
+  5. `trio-test-e2e --pump pod-dash` end to end, then CI ("Trio e2e (DASH)"; the job's "Stop the pod" step) and the
+     web UI's two new pump options and "pod ref" field.
   6. Loop: `--app loop --branch next-dev --pump pod-dash` (the harness has only built Loop's `feat/tandem-closed-beta`).
 - Not done: starting with a pod already paired without driving the UI (it would mean writing OmnipodKit's
   PumpManagerState and pod's state file to match: keys, sequence numbers, the pod's progress); g7sim as the CGM
   beside the pod (needs g7sim's `impossible-mux` on the socket); pump history scenarios (pod replays none).
+
+## CI: one workflow per app and pump (2026-11-29): not yet run on GitHub
+The one `workflow_dispatch` workflow with an `app` and a `pump` input became eight, each with only its pump's inputs
+(README "CI"): Trio / Loop e2e (simulator | TandemKit | DASH | O5), `<app>-e2e-<simulator|tandemkit|dash|o5>.yml`,
+written by `ci/workflows.py`. The job itself stayed in `.github/workflows/e2e.yml`, now a reusable workflow
+(`workflow_call`) that the eight call with `app` and `pump` fixed; its steps are unchanged but for `pod_ref`, an input of
+its own now. `comment_on_run` / `comment_body` left for `e2e-comment.yml` (`pr`, `run_id`, `app`, `body`): the same
+job as before, which runs 40267059203 and 40289321649 (above) exercised under its old inputs. `trio-test-ci` picks the
+workflow from `--app` and `--pump` and sends only that workflow's inputs.
+- Checked here: `tests/test_workflows.py` (the eight files are what the script writes; each offers only its pump's
+  inputs; every `with:` key is an input of the shared job, in the type it declares; `trio-test-ci`'s fields are
+  inputs of the workflow it picks) and a PyYAML parse of every file. No actionlint here, and nothing was dispatched.
+- **To verify on GitHub, in this order:** dispatch "Trio e2e (simulator)" from the branch (`./trio-test-ci <PR> --ref
+  <branch>`): that a caller's inputs reach the called job (booleans as booleans; `agent_minutes`, a number in the
+  caller, as the string the job declares, through `format()`), that `secrets: inherit` gives the job its four
+  secrets, and that the self-hosted runner takes a called job as it took the old one. Then one TandemKit run with
+  `pump_scenario`, and `e2e-comment.yml` on an earlier run.
+- Changes to expect: runs show their job as "e2e / e2e"; the old workflow's run history stays under `e2e.yml`, now
+  listed as "e2e job (shared)"; `gh workflow run e2e.yml ...` no longer works (it has no `workflow_dispatch`), and
+  neither do the `app`, `pump`, `comment_on_run` and `comment_body` fields. A blank `loop` in the Loop DASH / O5
+  workflows means `next-dev`, not Loop's base branch, whose OmnipodKit mocks the pod. The Trio TandemKit workflow keeps
+  the old blank (`dev`, or the branch that pins a submodule PR's TandemKit): without a TandemKit PR, name a branch.
 
 ## Still unverified
 - `th versionmock` / `th test version-check` (`harness/versionmock.py`, `harness/shims/THVersionMock.m`, 2026-11-23,

@@ -1,6 +1,6 @@
 ---
 name: trio-test-ci
-description: Run the Trio (or Loop) e2e test on the self-hosted macOS workers through GitHub Actions instead of on this Mac — trigger the "Trio e2e (simulator)" workflow with `./trio-test-ci`, follow it, download its run (report.html, screenshots, agent summary) and offer the PR comment. Use when the user asks to test a Trio, TandemKit or other submodule PR "in CI", "on GitHub Actions", "on the workers", "via the workflow", or wants an e2e run without tying up this Mac's simulator or phone. Never from inside a harness job.
+description: Run the Trio (or Loop) e2e test on the self-hosted macOS workers through GitHub Actions instead of on this Mac — trigger the app's and pump's e2e workflow ("Trio e2e (simulator)", "Loop e2e (TandemKit)", "Trio e2e (DASH)", …) with `./trio-test-ci`, follow it, download its run (report.html, screenshots, agent summary) and offer the PR comment. Use when the user asks to test a Trio, TandemKit or other submodule PR "in CI", "on GitHub Actions", "on the workers", "via the workflow", or wants an e2e run without tying up this Mac's simulator or phone. Never from inside a harness job.
 ---
 
 # trio-test-ci — the e2e test on GitHub Actions
@@ -32,8 +32,8 @@ cd ~/repos/trio-test-harness
 |---|---|
 | the paired Apple Watch too | `--devices phone+watch` (`auto` lets a small model decide); `--watch-model 40mm` … `49mm` |
 | Pump Simulator + simulated CGM | default (`--no-smoke` stops at the home screen) |
-| Tandem against faketandem | `--pump faketandem [--pump-setup walk] [--pump-scenario recent-doses]` (trio-fake-devices skill) |
-| Omnipod against the pod emulator | `--pump pod-dash` or `--pump pod-o5` `[--pump-setup walk] [--pod-ref REF]` (Trio dev, or `--app loop` with LoopWorkspace `next-dev`; trio-fake-devices skill) |
+| Tandem against faketandem | `--pump faketandem [--pump-setup walk] [--pump-scenario recent-doses]`: the "… e2e (TandemKit)" workflow (trio-fake-devices skill) |
+| Omnipod against the pod emulator | `--pump pod-dash` or `--pump pod-o5` `[--pump-setup walk] [--pod-ref REF]`: the "… e2e (DASH)" / "… e2e (O5)" workflow (Trio dev; `--app loop` runs LoopWorkspace `next-dev` unless a branch is given; trio-fake-devices skill) |
 | several pump scenarios | `--pump-scenario pump-reset,clock-fall-back` (one agent pass each; `--agent-minutes` is per scenario), or `auto` |
 | Loop instead of Trio | `--app loop` |
 | walk onboarding | `--walk-onboarding` |
@@ -42,8 +42,11 @@ cd ~/repos/trio-test-harness
 | model | `--model opus` (default sonnet) |
 | run a harness branch's workflow | `--ref <branch>` (to try a harness change before merging it) |
 
-Leave `--comment` off unless the user already said to post (see step 4). The flags map 1:1 to the workflow's inputs
-(`.github/workflows/e2e.yml`); `./trio-test-ci --help` lists them.
+Leave `--comment` off unless the user already said to post (see step 4). There is a workflow per app and pump
+(`trio-e2e-simulator.yml`, `trio-e2e-tandemkit.yml`, `trio-e2e-dash.yml`, `trio-e2e-o5.yml` and the same four for
+`loop-`; all call the shared job in `.github/workflows/e2e.yml`). `--app` and `--pump` pick it, and the other flags map
+1:1 to that workflow's inputs: a flag of another pump (`--pump-scenario` without `--pump faketandem`, `--pod-ref`
+without a pod) is refused before anything is triggered. `./trio-test-ci --help` lists them.
 
 ## 2. Follow
 
@@ -65,9 +68,10 @@ harness (not by the PR), say so and fix or report the harness, not the PR. Publi
 ## 4. PR comment
 
 Ask the user first (AskUserQuestion). Then post that run's comment without re-testing:
-`gh workflow run e2e.yml -R jwoglom/trio-test-harness -f trio=<PR> -f comment_on_run=<id>` posts the comment generated
-from the run, the same one `--comment` would have posted. To post one you wrote instead, add
-`-F comment_body=@comment.md` (`@` makes gh fail on a missing file; `-f comment_body="$(cat comment.md)"` sends it empty).
+`gh workflow run e2e-comment.yml -R jwoglom/trio-test-harness -f pr=<PR link or owner/repo#N> -f run_id=<id>` (add
+`-f app=loop` for a Loop run) posts the comment generated from the run, the same one `--comment` would have posted. To
+post one you wrote instead, add `-F body=@comment.md` (`@` makes gh fail on a missing file; `-f body="$(cat
+comment.md)"` sends it empty).
 
 ## 5. Summarize
 

@@ -309,14 +309,16 @@ if __name__ == "__main__":
 
 
 class ScenarioLists(unittest.TestCase):
-    def test_the_e2e_workflow_offers_every_preset_in_order(self):
+    def test_the_tandemkit_workflows_offer_every_preset_in_order(self):
+        # ci/workflows.py writes them from SCENARIOS; tests/test_workflows.py checks they were written again
         import re
         from harness.config import REPO_ROOT
         from harness.faketandem import SCENARIOS
-        workflow = (REPO_ROOT / ".github" / "workflows" / "e2e.yml").read_text()
-        block = workflow[workflow.index("pump_scenario:"):]
-        options = re.search(r"options: \[([^\]]*)\]", block).group(1).split(", ")
-        self.assertEqual(options, ["none", "auto", *SCENARIOS])
+        for name in ("trio-e2e-tandemkit.yml", "loop-e2e-tandemkit.yml"):
+            workflow = (REPO_ROOT / ".github" / "workflows" / name).read_text()
+            block = workflow[workflow.index("      pump_scenario:"):]
+            options = [o.strip('"') for o in re.search(r"options: \[([^\]]*)\]", block).group(1).split(", ")]
+            self.assertEqual(options, ["none", "auto", *SCENARIOS], name)
 
     def test_history_scenarios_are_presets(self):
         from harness.faketandem import HISTORY_SCENARIOS, SCENARIOS

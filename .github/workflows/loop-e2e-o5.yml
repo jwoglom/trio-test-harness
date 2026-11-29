@@ -1,0 +1,115 @@
+# Written by ci/workflows.py: edit that and run it, not this file (tests/test_workflows.py checks).
+# Loop on the iOS Simulator with OmnipodKit against pod, an emulated Omnipod 5 pod (harness/pod.py):
+# the shared e2e job (e2e.yml), with the app and the pump fixed and the inputs this pump has.
+#   gh workflow run loop-e2e-o5.yml -R jwoglom/trio-test-harness -f loop=<PR or branch> -f post_comment=true
+#   ./trio-test-ci <PR or branch> --app loop --pump pod-o5
+name: Loop e2e (O5)
+run-name: "Loop O5: ${{ inputs.loop || 'next-dev' }}${{ inputs.submodules && ' + ' || '' }}${{ inputs.submodules }}${{ format(' ({0})', inputs.pump_setup) }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      loop:
+        description: "PR or branch of LoopKit/LoopWorkspace (PR link, owner/repo#N, a PR number, or a branch; blank: next-dev, which pins an OmnipodKit that talks to the pod; feat/tandem-closed-beta, the harness's own default for Loop, does not)"
+        type: string
+        default: "next-dev"
+      submodules:
+        description: "Submodules (PR links or branches: PR link, owner/repo#N, or NAME@branch; space-separated)"
+        type: string
+      cherry_pick:
+        description: "Cherry-pick onto LoopKit/LoopWorkspace, in order (its PR = its own commits, commit sha, A..B, or branch; space-separated)"
+        type: string
+      submodule_cherry_pick:
+        description: "Cherry-pick onto submodules, in order (submodule PR, NAME@sha, NAME@A..B, NAME@branch; space-separated)"
+        type: string
+      configuration:
+        description: "Build configuration"
+        type: choice
+        options: ["Debug", "Release"]
+        default: "Debug"
+      skip_onboarding:
+        description: "Skip onboarding"
+        type: boolean
+        default: true
+      smoke:
+        description: "After launch, add the CGM Simulator and, with pump_setup preseed, pair the pod. Off: stop at the home screen, the pod unpaired"
+        type: boolean
+        default: true
+      pump_setup:
+        description: "preseed (the smoke stage pairs, primes and starts the pod through the app's own setup) or walk (the agent pairs it in the app)"
+        type: choice
+        options: ["preseed", "walk"]
+        default: "preseed"
+      pod_ref:
+        description: "LoopKit/pod branch or tag to build (blank: main)"
+        type: string
+      devices:
+        description: "Devices: phone (the iPhone app only), phone+watch (also the app's Watch app on a paired watch simulator), or auto (a small model decides from the app's and submodules' PRs)"
+        type: choice
+        options: ["phone", "phone+watch", "auto"]
+        default: "phone"
+      watch_model:
+        description: "Watch size when the watch is used (default: TH_WATCH_SIM_DEVICE, Apple Watch Series 11 (46mm))"
+        type: choice
+        options: ["default", "40mm", "41mm", "42mm", "44mm", "45mm", "46mm", "49mm"]
+        default: "default"
+      claude_model:
+        description: "Claude model for the agent (sonnet, opus, haiku, or a model ID)"
+        type: string
+        default: "sonnet"
+      agent_instructions:
+        description: "Extra focus for the agent"
+        type: string
+      agent_minutes:
+        description: "Agent time limit (minutes)"
+        type: number
+        default: 30
+      post_comment:
+        description: "Post PR comment"
+        type: boolean
+        default: false
+      sim_device:
+        description: "Simulator device"
+        type: string
+        default: "iPhone 17"
+      sim_runtime:
+        description: "Simulator runtime, e.g. iOS 26.3 (blank: newest installed)"
+        type: string
+      xcode:
+        description: "Xcode"
+        type: choice
+        options: ["26.2"]
+        default: "26.2"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-loop-pod-o5-${{ inputs.loop }}-${{ inputs.submodules }}-${{ inputs.pump_setup }}
+  cancel-in-progress: false
+
+jobs:
+  e2e:
+    uses: ./.github/workflows/e2e.yml
+    secrets: inherit
+    with:
+      app: loop
+      pump: pod-o5
+      trio: ${{ inputs.loop || 'next-dev' }}
+      submodules: ${{ inputs.submodules }}
+      cherry_pick: ${{ inputs.cherry_pick }}
+      submodule_cherry_pick: ${{ inputs.submodule_cherry_pick }}
+      configuration: ${{ inputs.configuration }}
+      skip_onboarding: ${{ inputs.skip_onboarding }}
+      smoke: ${{ inputs.smoke }}
+      pump_setup: ${{ inputs.pump_setup }}
+      pod_ref: ${{ inputs.pod_ref }}
+      devices: ${{ inputs.devices }}
+      watch_model: ${{ inputs.watch_model }}
+      claude_model: ${{ inputs.claude_model }}
+      agent_instructions: ${{ inputs.agent_instructions }}
+      agent_minutes: ${{ format('{0}', inputs.agent_minutes) }}
+      post_comment: ${{ inputs.post_comment }}
+      sim_device: ${{ inputs.sim_device }}
+      sim_runtime: ${{ inputs.sim_runtime }}
+      xcode: ${{ inputs.xcode }}

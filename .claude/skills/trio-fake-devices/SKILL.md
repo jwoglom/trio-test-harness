@@ -34,7 +34,8 @@ the pump can be a Tandem Mobi emulated by faketandem instead of the Pump Simulat
 build: `trio-test-e2e --mode simulator --pump faketandem [--pump-setup preseed|walk] [--pump-scenario recent-doses|a,b,c|auto]
 [--faketandem-ref REF]` builds Trio with `TANDEMKIT_VIRTUAL_PUMP` (Debug only; its own DerivedData, `…-virtualpump`),
 starts faketandem (built with Go from jwoglom/faketandem, `TH_FAKETANDEM_*`) and hands the app its address at every
-launch. CI: `pump`, `pump_setup`, `pump_scenario` and `faketandem_ref`; `trio-test-ci --pump faketandem …`.
+launch. CI: the "Trio e2e (TandemKit)" / "Loop e2e (TandemKit)" workflows (`pump_setup`, `pump_scenario`,
+`faketandem_ref`); `trio-test-ci --pump faketandem …`.
 - `--pump-setup preseed` (default): the app starts with the pump paired. faketandem holds a long-term key, and the
   app's `PumpManagerState.plist` holds the driver's state after a pairing with it. Check with `th faketandem status`
   (connected, authenticated).
@@ -73,8 +74,8 @@ pump can be an Omnipod DASH or Omnipod 5 emulated by LoopKit/pod instead of the 
 ordinary build (for `pod-o5`, with the emulator's Omnipod 5 registration data compiled into OmnipodKit for that build
 only), launched with ImpossiBLE injected, which OmnipodKit finds and then talks to the pod instead of mocking one. The
 checkout's OmnipodKit must have that check: Trio `dev` and LoopWorkspace `next-dev` do, and the run refuses a checkout
-that does not. CI: `pump` `pod-dash|pod-o5` with `pump_setup`; `trio-test-ci --pump pod-dash …`. README "Omnipod on
-the pod emulator" has the details.
+that does not. CI: the "Trio e2e (DASH)" / "(O5)" and "Loop e2e (DASH)" / "(O5)" workflows (`pump_setup`, `pod_ref`);
+`trio-test-ci --pump pod-dash …`. README "Omnipod on the pod emulator" has the details.
 - `--pump-setup preseed` (default): the smoke stage pairs, primes and starts the pod through the app's own setup
   (`th flow add-pod`; about two minutes, most of it priming). Check with `th pod status`: paired, Running, basal running.
 - `--pump-setup walk`: pair it in the app. Home ▸ "Add pump" ▸ **Omnipod** (Loop: Add Pump ▸ Omnipod), Continue / Next

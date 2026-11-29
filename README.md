@@ -190,15 +190,15 @@ One run holds every round: a `round` step opens each in the report, and each pas
 with `run finish`, kept per round (`th rounds status`). The run's status is the worst of them, partial at best when a
 round has no verdict or never ran, and its summary (the PR comment's) lists each scenario's verdict on a line of its
 own. `agent-summary.md` has a section per scenario.
-In CI: `pump_scenario` `auto`, or `pump_scenarios` for a list (the job's time limit rises to 6 hours for either). In
+In CI (the TandemKit workflows): `pump_scenario` `auto`, or `pump_scenarios` for a list (the job's time limit rises to 6 hours for either). In
 the web UI: "Pump history" `auto`, or "Several, one after another". `trio-test-ci --pump-scenario a,b,c` sends a list
 as `pump_scenarios`.
 
 `th faketandem start|stop|status|seed|pairing|history|scenario|api` controls the emulator and reads what the pump
 holds (`th faketandem --help`). The CI agent reaches it through the sim daemon, because the agent's sandbox has no
 network. `stop --save` writes the pump's state, history log, request log and log into the run's `faketandem/`, and CI
-and the web UI do that at the end of a job. In CI: `pump`, `pump_setup`, `pump_scenario` and `faketandem_ref`, with
-Go set up by `actions/setup-go`. In the web UI: "Pump (simulator)". Only emulated values are used. faketandem's
+and the web UI do that at the end of a job. In CI: the "Trio e2e (TandemKit)" and "Loop e2e (TandemKit)" workflows,
+with `pump_setup`, `pump_scenario` and `faketandem_ref`, and Go set up by `actions/setup-go`. In the web UI: "Pump (simulator)". Only emulated values are used. faketandem's
 serial number, key and history are made up.
 
 ## Omnipod on the pod emulator (`--pump pod-dash`, `--pump pod-o5`)
@@ -246,8 +246,9 @@ th pod status ; th pod reservoir 8 ; th pod fault occlusion
 th pod stop
 ```
 
-In CI: `pump` `pod-dash` or `pod-o5`, with `pump_setup`; the pod's ref goes in `faketandem_ref` (the workflow is at
-24 of `workflow_dispatch`'s 25 inputs), and `trio-test-ci --pod-ref` puts it there. In the web UI: "Pump (simulator)".
+In CI: the "Trio e2e (DASH)", "Trio e2e (O5)", "Loop e2e (DASH)" and "Loop e2e (O5)" workflows, with `pump_setup`
+and `pod_ref` (`trio-test-ci --pump pod-dash|pod-o5 [--pod-ref REF]`); Loop's default to `next-dev`. In the web UI:
+"Pump (simulator)".
 Only emulated values are used: the pod's id, lot number and keys are the emulator's. Not covered: a pod on the phone
 (over real Bluetooth pod needs a Linux radio, such as a Raspberry Pi), an Omnipod Classic (nothing simulates a
 RileyLink), and g7sim beside the pod (one provider per socket; g7sim's `impossible-mux` joins several, by hand with
@@ -489,19 +490,34 @@ More debugging (`harness/appdebug.py`; simulator and rooted-vnc, through the dae
 *into* the comment with `gh pr comment --attach` (gh ≥ 2.99; up to 50 files, evenly thinned when a run has more). No extra
 repo or hosting. `--mode description` maintains a `<!-- trio-test-harness -->` section in the PR body instead.
 `--body FILE` posts a comment written for the run in place of the generated one; each screenshot it shows as
-`![caption](./screenshots/NNN.png)` is attached the same way. In CI, the e2e workflow's `comment_on_run` (a run id)
-posts an earlier run's comment on the PR the run's inputs name, and tests nothing. The comment is generated from that
-run, as `post_comment` would have written it, unless `comment_body` gives one:
-`gh workflow run e2e.yml -f submodules=jwoglom/TandemKit#609 -f comment_on_run=<run id> [-F comment_body=@comment.md]`.
+`![caption](./screenshots/NNN.png)` is attached the same way. In CI, the "e2e comment (from an earlier run)" workflow
+(`e2e-comment.yml`) posts an earlier e2e run's comment on a PR, and tests nothing. The comment is generated from that
+run, as `post_comment` would have written it, unless `body` gives one:
+`gh workflow run e2e-comment.yml -f pr=jwoglom/TandemKit#609 -f run_id=<run id> [-f app=loop] [-F body=@comment.md]`.
 (`-F ...=@file` makes gh fail when the file is missing; `-f ...="$(cat comment.md)"` would send an empty body.)
 The job always attaches the comment's markdown as `comment.md`, and fails when the comment was not posted, e.g. where
 the trio-test-harness-runner App is not installed (nightscout).
 
 ## CI (GitHub Actions)
-`.github/workflows/e2e.yml` runs `trio-test-e2e --mode simulator` on the self-hosted macOS workers
-(home-infra `macos-workers`), triggered by hand from Actions ▸ "Trio e2e (simulator)" ▸ Run workflow, or:
+The e2e job runs `trio-test-e2e --mode simulator` on the self-hosted macOS workers (home-infra `macos-workers`). There
+is a workflow per app and pump, started by hand from Actions ▸ its name ▸ Run workflow, and each has only the
+inputs that pump has:
 
-From a laptop, `./trio-test-ci` triggers it with every workflow option as a flag (`./trio-test-ci --help`), prints the
+| | Pump Simulator + simulated CGM | faketandem | pod, an Omnipod DASH | pod, an Omnipod 5 |
+|---|---|---|---|---|
+| Trio | Trio e2e (simulator), `trio-e2e-simulator.yml` | Trio e2e (TandemKit), `trio-e2e-tandemkit.yml` | Trio e2e (DASH), `trio-e2e-dash.yml` | Trio e2e (O5), `trio-e2e-o5.yml` |
+| Loop | Loop e2e (simulator), `loop-e2e-simulator.yml` | Loop e2e (TandemKit), `loop-e2e-tandemkit.yml` | Loop e2e (DASH), `loop-e2e-dash.yml` | Loop e2e (O5), `loop-e2e-o5.yml` |
+
+All eight call one shared job, `.github/workflows/e2e.yml` (a reusable workflow: it cannot be started by itself), with
+the app and the pump fixed. `ci/workflows.py` writes the eight files; change an input there and run it
+(`tests/test_workflows.py` fails when the files and the script disagree). The TandemKit workflows add `pump_setup`,
+`pump_scenario`, `pump_scenarios` and `faketandem_ref` and always build Debug; the DASH and O5 ones add `pump_setup`
+and `pod_ref`; the simulator ones have neither. The app's own PR or branch is the input `trio` in Trio's workflows and
+`loop` in Loop's (blank: `feat/tandem-closed-beta`, or `next-dev` for a pod, the branch whose OmnipodKit talks to one).
+A ninth workflow, `e2e-comment.yml`, posts an earlier run's comment (see "PR reporting").
+
+From a laptop, `./trio-test-ci` picks the workflow from `--app` and `--pump` (Trio and the Pump Simulator by default),
+triggers it with that workflow's options as flags (`./trio-test-ci --help`), prints the
 run URL, then follows the run with `gh run watch` (live step progress; `--compact` for failed/relevant steps only) and
 prints the job log once the run is done (GitHub publishes job logs only after completion). Ctrl-C stops following without cancelling; `./trio-test-ci --attach <run id>` resumes.
 
@@ -509,14 +525,17 @@ prints the job log once the run is done (GitHub publishes job logs only after co
 ./trio-test-ci -s jwoglom/TandemKit#395 --comment
 ./trio-test-ci 1234 --model opus
 ./trio-test-ci feat/tandem -s TandemKit@my-branch --instructions "check the bolus sheet"
+./trio-test-ci -s jwoglom/TandemKit#609 --pump faketandem --pump-setup walk     # Trio e2e (TandemKit)
+./trio-test-ci --app loop --pump pod-dash                                       # Loop e2e (DASH), on next-dev
 ```
 
 Or with gh directly:
 
 ```
-gh workflow run e2e.yml -R jwoglom/trio-test-harness -f submodules=jwoglom/TandemKit#395 -f post_comment=true
-gh workflow run e2e.yml -R jwoglom/trio-test-harness -f trio=1234
-gh workflow run e2e.yml -R jwoglom/trio-test-harness -f trio=feat/tandem -f submodules="TandemKit@my-branch"
+gh workflow run trio-e2e-simulator.yml -R jwoglom/trio-test-harness -f submodules=jwoglom/TandemKit#395 -f post_comment=true
+gh workflow run trio-e2e-simulator.yml -R jwoglom/trio-test-harness -f trio=1234
+gh workflow run trio-e2e-tandemkit.yml -R jwoglom/trio-test-harness -f trio=feat/tandem -f submodules="TandemKit@my-branch"
+gh workflow run loop-e2e-o5.yml -R jwoglom/trio-test-harness -f pump_setup=walk
 ```
 
 - **Trio PR or branch**: a PR link, `owner/repo#N`, a nightscout/Trio PR number, or a branch. Blank means `dev`,
@@ -528,9 +547,9 @@ gh workflow run e2e.yml -R jwoglom/trio-test-harness -f trio=feat/tandem -f subm
 - **The run's PR** (read into `pr.md`, and where a comment goes) is the Trio PR, else the first submodule PR.
   `ci/inputs.py` has the mapping onto `trio-test-e2e` flags.
 - Also: build configuration, skip onboarding, fake CGM/pump, Claude model (`claude_model`, default `sonnet`), extra
-  agent focus, agent time limit, post PR comment, simulator device/runtime, Xcode, and the pump: `pump=faketandem`
-  with `pump_setup`, `pump_scenario` and `faketandem_ref` (see "Tandem pump on faketandem"), or `pump=pod-dash` /
-  `pod-o5` with `pump_setup` (see "Omnipod on the pod emulator").
+  agent focus, agent time limit, post PR comment, simulator device/runtime, Xcode, and what the workflow's pump has:
+  `pump_setup`, `pump_scenario`, `pump_scenarios` and `faketandem_ref` (see "Tandem pump on faketandem"), or
+  `pump_setup` and `pod_ref` (see "Omnipod on the pod emulator").
 - Every run then has Claude Code exercise what the PR describes (headless, sandboxed; prompt in `ci/agent-prompt.md`,
   live progress in its step log via `ci/agent-stream.py`), and a separate review pass pick the relevant screenshots.
 
@@ -549,7 +568,7 @@ HTTPS instead of SSH (a token overrides `TH_GIT_PROTOCOL`), and uses the workers
 ## Web UI (the CI job, on this Mac)
 `./trio-test-harness webui` serves a page (default `http://127.0.0.1:8787`, open the printed `?token=` URL once) with the
 workflow's options plus the target, **rooted-vnc** (the jailbroken iPhone, default) or **simulator**. A run goes through the
-same stages as `e2e.yml`, but on this machine with its `harness.env`, `gh` login and `claude` login: `ci/inputs.py` →
+same stages as the e2e job (`e2e.yml`), but on this machine with its `harness.env`, `gh` login and `claude` login: `ci/inputs.py` →
 `trio-test-e2e` → the sandboxed agent (`ci/agent-prompt.md`, or `ci/agent-prompt-rooted-vnc.md` +
 `ci/agent-limits-rooted-vnc.md` for the phone) → the highlights review → `report.html`, shown in the page with the live log
 and the agent's findings. Nothing goes to GitHub until you press **Post PR comment** (it runs `th report pr` as you, so the

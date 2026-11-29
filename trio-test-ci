@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Trigger the "Trio e2e (simulator)" GitHub Actions workflow and follow it from the terminal.
+"""Trigger one of the Trio / Loop e2e GitHub Actions workflows and follow it from the terminal.
+
+There is a workflow per app and pump (ci/workflows.py writes them; each calls the shared job in e2e.yml), and --app
+and --pump pick it: "Trio e2e (simulator)" by default, "Loop e2e (TandemKit)" for --app loop --pump faketandem, "Trio
+e2e (DASH)" for --pump pod-dash, and so on. Only the options that workflow has are sent.
 
     ./trio-test-ci -s jwoglom/TandemKit#395 --comment
     ./trio-test-ci --app loop -s jwoglom/TandemKit#395      # the same PR in Loop (LoopKit/LoopWorkspace)
@@ -29,7 +33,8 @@ import time
 from datetime import datetime, timezone
 
 REPO = "jwoglom/trio-test-harness"
-WORKFLOW = "e2e.yml"
+# --pump -> the end of its workflow's file name, <app>-e2e-<this>.yml (ci/workflows.py `workflow_file`)
+PUMP_WORKFLOWS = {"simulator": "simulator", "faketandem": "tandemkit", "pod-dash": "dash", "pod-o5": "o5"}
 TS = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z ")
 
 
@@ -43,24 +48,29 @@ def gh_json(*args: str):
 
 def parse_args(argv=None) -> argparse.Namespace:
     p = argparse.ArgumentParser(
-        prog="trio-test-ci", description="Run the Trio e2e workflow on the macOS workers and follow it.",
+        prog="trio-test-ci", description="Run a Trio or Loop e2e workflow on the macOS workers and follow it.",
         formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n\n", 1)[1])
     p.add_argument("trio", nargs="?", default="",
                    help="PR or branch of the app's repo: PR link, owner/repo#N, a nightscout/Trio (or with --app loop, "
-                        "LoopKit/LoopWorkspace) PR number, or branch (blank: dev, or the branch that has the submodule)")
-    p.add_argument("--app", choices=["trio", "loop"], help="the app under test (default trio)")
+                        "LoopKit/LoopWorkspace) PR number, or branch (blank: the workflow's own default: dev for Trio, "
+                        "feat/tandem-closed-beta for Loop, next-dev for Loop with a pod; or the branch that has the "
+                        "submodule)")
+    p.add_argument("--app", choices=["trio", "loop"], help="the app under test (default trio); with --pump, picks the "
+                                                           "workflow")
     p.add_argument("-s", "--submodule", action="append", default=[], metavar="REF",
                    help="submodule PR (link or owner/repo#N) or NAME@branch; repeatable")
     p.add_argument("--submodule-cherry-pick", action="append", default=[], metavar="REF",
                    help="cherry-pick onto a submodule, in order: a submodule PR, NAME@sha, NAME@A..B or NAME@branch; repeatable")
     p.add_argument("-c", "--cherry-pick", action="append", default=[], metavar="REF",
                    help="cherry-pick onto the app's repo, in order: its PR (its own commits), commit sha, A..B or branch; repeatable")
-    p.add_argument("--configuration", choices=["Debug", "Release"])
+    p.add_argument("--configuration", choices=["Debug", "Release"],
+                   help="build configuration (default Debug; with --pump faketandem only Debug exists)")
     p.add_argument("--walk-onboarding", action="store_true", help="tap through onboarding instead of skipping it")
     p.add_argument("--no-smoke", action="store_true", help="do not configure the simulated CGM + Pump Simulator")
-    p.add_argument("--pump", choices=["simulator", "faketandem", "pod-dash", "pod-o5"],
-                   help="simulator (default): the Pump Simulator; faketandem: a Tandem Mobi emulator, with TandemKit built "
-                        "on its virtual pump; pod-dash, pod-o5: an Omnipod DASH or Omnipod 5 pod emulated by LoopKit/pod")
+    p.add_argument("--pump", choices=list(PUMP_WORKFLOWS),
+                   help="which workflow: simulator (default; the Pump Simulator), faketandem (\"TandemKit\": a Tandem Mobi "
+                        "emulator, with TandemKit built on its virtual pump), pod-dash or pod-o5 (\"DASH\", \"O5\": an "
+                        "Omnipod DASH or Omnipod 5 pod emulated by LoopKit/pod)")
     p.add_argument("--pump-setup", choices=["preseed", "walk"],
                    help="faketandem or a pod: preseed (default; the agent starts with the pump paired: seeded for "
                         "faketandem, paired through the app's setup for a pod) or walk (the agent pairs it in the app)")
@@ -83,7 +93,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--sim-device", metavar="NAME", help='simulator device (default "iPhone 17")')
     p.add_argument("--sim-runtime", metavar="NAME", help='e.g. "iOS 26.3" (default: newest installed)')
     p.add_argument("--xcode", metavar="VERSION", help="Xcode version (default 26.2)")
-    p.add_argument("--ref", default="main", help="git ref of the workflow to run (default: main)")
+    p.add_argument("--ref", default="main", help="git ref of the workflows to run (default: main)")
     p.add_argument("--repo", default=REPO, help=f"default: {REPO}")
     p.add_argument("--no-follow", action="store_true", help="trigger, print the URL, and exit")
     p.add_argument("--attach", type=int, metavar="RUN_ID", help="follow an existing run instead of starting one")
@@ -92,25 +102,42 @@ def parse_args(argv=None) -> argparse.Namespace:
     return p.parse_args(argv)
 
 
+def workflow_file(app: str | None, pump: str | None) -> str:
+    """The workflow for an app and a pump: trio-e2e-simulator.yml, loop-e2e-tandemkit.yml, ..."""
+    return f"{app or 'trio'}-e2e-{PUMP_WORKFLOWS[pump or 'simulator']}.yml"
+
+
 def workflow_fields(a: argparse.Namespace) -> dict[str, str]:
-    """Only what was given; the workflow's own defaults stay the source of truth."""
-    f = {"trio": a.trio}
-    if a.app:
-        f["app"] = a.app
+    """Only what was given; the workflow's own defaults stay the source of truth. The app and the pump are the
+    workflow itself, and an option the pump's workflow does not have is an error here, not one from GitHub."""
+    app, pump = a.app or "trio", a.pump or "simulator"
+    pod, tandem = pump.startswith("pod-"), pump == "faketandem"
+
+    def only(flag: str, given, ok: bool, where: str) -> None:
+        if given and not ok:
+            sys.exit(f"trio-test-ci: {flag} is for {where}")
+
+    only("--pump-setup", a.pump_setup, pod or tandem, "--pump faketandem, pod-dash or pod-o5")
+    only("--pump-scenario", a.pump_scenario, tandem, "--pump faketandem")
+    only("--faketandem-ref", a.faketandem_ref, tandem, "--pump faketandem")
+    only("--pod-ref", a.pod_ref, pod, "--pump pod-dash or pod-o5")
+    if tandem and a.configuration == "Release":
+        sys.exit("trio-test-ci: --pump faketandem builds Debug only (TandemKit's virtual pump is not in a Release build)")
+    f: dict[str, str] = {}
+    if a.trio:
+        f[app] = a.trio         # the input for the app's own PR or branch is named after the app: trio, loop
     if a.submodule:
         f["submodules"] = " ".join(a.submodule)
     if a.cherry_pick:
         f["cherry_pick"] = " ".join(a.cherry_pick)
     if a.submodule_cherry_pick:
         f["submodule_cherry_pick"] = " ".join(a.submodule_cherry_pick)
-    if a.configuration:
+    if a.configuration and not tandem:
         f["configuration"] = a.configuration
     if a.walk_onboarding:
         f["skip_onboarding"] = "false"
     if a.no_smoke:
         f["smoke"] = "false"
-    if a.pump:
-        f["pump"] = a.pump
     if a.pump_setup:
         f["pump_setup"] = a.pump_setup
     if a.pump_scenario and "," in a.pump_scenario:
@@ -120,10 +147,7 @@ def workflow_fields(a: argparse.Namespace) -> dict[str, str]:
     if a.faketandem_ref:
         f["faketandem_ref"] = a.faketandem_ref
     if a.pod_ref:
-        # the workflow has one field for the emulator's ref (it is at 24 of workflow_dispatch's 25 inputs)
-        if not (a.pump or "").startswith("pod-"):
-            raise SystemExit("trio-test-ci: --pod-ref is for --pump pod-dash or pod-o5")
-        f["faketandem_ref"] = a.pod_ref
+        f["pod_ref"] = a.pod_ref
     if a.devices:
         f["devices"] = a.devices
     if a.watch_model:
@@ -147,8 +171,9 @@ def workflow_fields(a: argparse.Namespace) -> dict[str, str]:
 
 def trigger(a: argparse.Namespace) -> int:
     fields = workflow_fields(a)
+    workflow = workflow_file(a.app, a.pump)
     started = datetime.now(timezone.utc)
-    args = ["workflow", "run", WORKFLOW, "-R", a.repo, "--ref", a.ref]
+    args = ["workflow", "run", workflow, "-R", a.repo, "--ref", a.ref]
     for k, v in fields.items():
         args += ["-f", f"{k}={v}"]
     cp = gh(*args, check=False)
@@ -160,7 +185,7 @@ def trigger(a: argparse.Namespace) -> int:
     # Older gh does not print the run URL: find the dispatch we just made.
     me = gh("api", "user", "--jq", ".login").stdout.strip()
     for _ in range(30):
-        runs = gh_json("run", "list", "-R", a.repo, "-w", WORKFLOW, "-e", "workflow_dispatch", "-L", "10",
+        runs = gh_json("run", "list", "-R", a.repo, "-w", workflow, "-e", "workflow_dispatch", "-L", "10",
                        "--json", "databaseId,createdAt")
         for r in runs:
             if datetime.fromisoformat(r["createdAt"].replace("Z", "+00:00")) >= started.replace(microsecond=0):

@@ -1,89 +1,88 @@
-# Run trio-test-e2e on the iOS Simulator for a Trio PR or branch, optionally with submodule
-# (e.g. TandemKit) PRs or branches, on the self-hosted macOS workers (home-infra/macos-workers).
-# app=loop does the same for Loop, built from LoopKit/LoopWorkspace (`trio-test-e2e --app loop`).
-# Manual only:
-#   gh workflow run e2e.yml -R jwoglom/trio-test-harness -f submodules=jwoglom/TandemKit#395 -f post_comment=true
-#   gh workflow run e2e.yml -R jwoglom/trio-test-harness -f app=loop -f submodules=jwoglom/TandemKit#395
-# pump=faketandem runs the app's TandemKit against faketandem, a Tandem Mobi emulator (harness/faketandem.py):
-#   gh workflow run e2e.yml -R jwoglom/trio-test-harness -f trio=feat/tandem-closed-beta -f pump=faketandem \
+# The e2e job, shared by the workflows people start: trio-test-e2e on the iOS Simulator for a PR or branch of the
+# app's repo, optionally with submodule (e.g. TandemKit) PRs or branches, on the self-hosted macOS workers
+# (home-infra/macos-workers), then the sandboxed agent, the highlights review, the report and the PR comment.
+#
+# It is never started by itself. One workflow per app and pump calls it with those two fixed and offers only the
+# inputs that pump has (ci/workflows.py writes them; edit that, not the files):
+#   Trio e2e (simulator)  trio-e2e-simulator.yml     Loop e2e (simulator)  loop-e2e-simulator.yml   the app's Pump Simulator
+#   Trio e2e (TandemKit)  trio-e2e-tandemkit.yml     Loop e2e (TandemKit)  loop-e2e-tandemkit.yml   faketandem (harness/faketandem.py)
+#   Trio e2e (DASH)       trio-e2e-dash.yml          Loop e2e (DASH)       loop-e2e-dash.yml        pod, an Omnipod DASH (harness/pod.py)
+#   Trio e2e (O5)         trio-e2e-o5.yml            Loop e2e (O5)         loop-e2e-o5.yml          pod, an Omnipod 5
+#   gh workflow run trio-e2e-simulator.yml -R jwoglom/trio-test-harness -f trio=1234 -f post_comment=true
+#   gh workflow run trio-e2e-tandemkit.yml -R jwoglom/trio-test-harness -f submodules=jwoglom/TandemKit#395 \
 #     -f pump_setup=walk -f pump_scenario=recent-doses
-# pump=pod-dash or pod-o5 runs the app's OmnipodKit against pod, an Omnipod DASH / Omnipod 5 emulator (harness/pod.py):
-#   gh workflow run e2e.yml -R jwoglom/trio-test-harness -f trio=dev -f pump=pod-dash
-#   gh workflow run e2e.yml -R jwoglom/trio-test-harness -f app=loop -f trio=next-dev -f pump=pod-o5 -f pump_setup=walk
-# comment_on_run tests nothing: it posts an earlier run's comment, with its screenshots, to the PR named in trio or
-# submodules. Without comment_body the comment is generated from that run (`trio-test-harness report pr`); with it,
-# comment_body is posted instead (`report pr --body`):
-#   gh workflow run e2e.yml -R jwoglom/trio-test-harness -f submodules=jwoglom/TandemKit#609 -f comment_on_run=40232151326
-#   gh workflow run e2e.yml -R jwoglom/trio-test-harness -f submodules=jwoglom/TandemKit#609 \
-#     -f comment_on_run=40232151326 -F comment_body=@comment.md
-name: Trio e2e (simulator)
-run-name: "${{ inputs.comment_on_run && format('comment from e2e run {0}: ', inputs.comment_on_run) || '' }}e2e${{ inputs.app == 'loop' && ' (Loop)' || '' }}: ${{ inputs.trio || (!inputs.submodules && 'dev') || '' }}${{ inputs.trio && inputs.submodules && ' + ' || '' }}${{ inputs.submodules }}${{ inputs.pump && inputs.pump != 'simulator' && format(' ({0}, {1})', inputs.pump, inputs.pump_setup) || '' }}"
+#   gh workflow run loop-e2e-dash.yml -R jwoglom/trio-test-harness -f pump_setup=walk
+# ./trio-test-ci picks the workflow from --app and --pump. Posting an earlier run's comment is e2e-comment.yml.
+name: e2e job (shared)
 
 on:
-  workflow_dispatch:
+  workflow_call:
+    # A caller's inputs arrive here under the same names, except the app's own PR or branch, which is `trio` here
+    # whichever the app. What a caller does not offer keeps its default.
     inputs:
       app:
-        description: "App under test (loop: Loop built from LoopKit/LoopWorkspace)"
-        type: choice
-        options: [trio, loop]
-        default: trio
-      trio:
-        description: "PR or branch of the app's repo (PR link, owner/repo#N, a nightscout/Trio or LoopKit/LoopWorkspace PR number, or branch; blank: dev, or the branch that has the submodule)"
+        description: "App under test: trio, or loop (Loop built from LoopKit/LoopWorkspace)"
         type: string
+        default: trio
+      pump:
+        description: "simulator (the app's Pump Simulator), faketandem (an emulated Tandem Mobi; Debug builds only), pod-dash or pod-o5 (an emulated Omnipod DASH / Omnipod 5 pod)"
+        type: string
+        default: simulator
+      trio:
+        description: "PR or branch of the app's repo (PR link, owner/repo#N, a nightscout/Trio or LoopKit/LoopWorkspace PR number, or branch; blank: the app's base branch, or the branch that has the submodule)"
+        type: string
+        default: ""
       submodules:
         description: "Submodules (PR links or branches: PR link, owner/repo#N, or NAME@branch; space-separated)"
         type: string
+        default: ""
       cherry_pick:
         description: "Cherry-pick onto the app's repo, in order (its PR = its own commits, commit sha, A..B, or branch; space-separated)"
         type: string
+        default: ""
       submodule_cherry_pick:
         description: "Cherry-pick onto submodules, in order (submodule PR, NAME@sha, NAME@A..B, NAME@branch; space-separated)"
         type: string
+        default: ""
       configuration:
-        description: "Build configuration"
-        type: choice
-        options: [Debug, Release]
+        description: "Build configuration: Debug or Release"
+        type: string
         default: Debug
       skip_onboarding:
         description: "Skip onboarding"
         type: boolean
         default: true
       smoke:
-        description: "After launch, add the fake CGM and the Pump Simulator (with faketandem or a pod: the fake CGM, and pump_setup's part). Off: stop at the home screen"
+        description: "After launch, add the fake CGM and the pump (the Pump Simulator; with faketandem or a pod, pump_setup's part). Off: stop at the home screen"
         type: boolean
         default: true
-      pump:
-        description: "Pump to test with: simulator (the app's built-in Pump Simulator), faketandem (an emulated Tandem Mobi; Debug builds only), or pod-dash / pod-o5 (an emulated Omnipod DASH / Omnipod 5 pod; needs an OmnipodKit with ImpossiBLE support: Trio dev, LoopWorkspace next-dev)"
-        type: choice
-        options: [simulator, faketandem, pod-dash, pod-o5]
-        default: simulator
       pump_setup:
         description: "faketandem or a pod: preseed (the agent starts with the pump already paired: seeded for faketandem, paired through the app's setup by the smoke stage for a pod) or walk (the agent pairs it in the app)"
-        type: choice
-        options: [preseed, walk]
+        type: string
         default: preseed
-      # The presets are faketandem's; keep these in step with SCENARIOS in harness/faketandem.py, which describes each.
       pump_scenario:
-        description: "faketandem only: what the pump did in the hours before the app connects (none: no history; auto: a small model picks up to 4 from the PRs, run one after another). Each preset is described in the README's faketandem section"
-        type: choice
-        options: [none, auto, recent-doses, scheduled-basal, pump-boluses, app-doses, suspended-now, stopped-boluses, control-iq, pump-profile-differs, day-of-use, out-of-shelf-mode, pump-reset, reboot-kept-clock, clock-drifted-ahead, clock-nudged-back, clock-set-back, clock-spring-forward, clock-fall-back, clock-travel-east, clock-travel-west, clock-travel-12h-east, clock-travel-12h-west, clock-set-ahead-hours, clock-73h-ahead, clock-date-set-back, clock-jumped-back, clock-jumped-ahead]
+        description: "faketandem: what the pump did in the hours before the app connects (none; auto: a small model picks up to 4 from the PRs; or a preset, SCENARIOS in harness/faketandem.py)"
+        type: string
         default: none
       pump_scenarios:
-        description: "faketandem only: several presets, comma-separated, tested one after another in this job, each from a new pump and a reinstalled app, with an agent pass each (overrides pump_scenario; at most 6)"
+        description: "faketandem: several presets, comma-separated, tested one after another in this job, each from a new pump and a reinstalled app, with an agent pass each (overrides pump_scenario; at most 6)"
         type: string
-      # The emulator's ref, whichever the pump is: workflow_dispatch takes at most 25 inputs, and this is the 24th field.
+        default: ""
       faketandem_ref:
-        description: "faketandem branch, tag or commit to build (blank: main). With a pod pump: the LoopKit/pod branch or tag instead"
+        description: "faketandem branch, tag or commit to build (blank: main)"
         type: string
+        default: ""
+      pod_ref:
+        description: "A pod: LoopKit/pod branch or tag to build (blank: main)"
+        type: string
+        default: ""
       devices:
-        description: "Devices: phone (the iPhone app only), phone+watch (also the app's Watch app on a paired watch simulator), or auto (a small model decides from the app's and submodules' PRs)"
-        type: choice
-        options: [phone, phone+watch, auto]
+        description: "phone (the iPhone app only), phone+watch (also the app's Watch app on a paired watch simulator), or auto (a small model decides from the app's and submodules' PRs)"
+        type: string
         default: phone
       watch_model:
         description: "Watch size when the watch is used (default: TH_WATCH_SIM_DEVICE, Apple Watch Series 11 (46mm))"
-        type: choice
-        options: [default, 40mm, 41mm, 42mm, 44mm, 45mm, 46mm, 49mm]
+        type: string
         default: default
       claude_model:
         description: "Claude model for the agent (sonnet, opus, haiku, or a model ID)"
@@ -92,20 +91,16 @@ on:
       agent_instructions:
         description: "Extra focus for the agent"
         type: string
+        default: ""
+      # a string: callers pass their number through format(), since a called workflow takes only the type it declares
       agent_minutes:
         description: "Agent time limit (minutes)"
-        type: number
-        default: 30
+        type: string
+        default: "30"
       post_comment:
         description: "Post PR comment"
         type: boolean
         default: false
-      comment_on_run:
-        description: "Run ID of an earlier run. Tests nothing: posts that run's comment, with its screenshots, to the PR named in trio or submodules"
-        type: string
-      comment_body:
-        description: "Markdown for comment_on_run to post (blank: generated from the run). ![caption](./screenshots/NNN.png) embeds one of that run's screenshots"
-        type: string
       sim_device:
         description: "Simulator device"
         type: string
@@ -113,22 +108,17 @@ on:
       sim_runtime:
         description: "Simulator runtime, e.g. iOS 26.3 (blank: newest installed)"
         type: string
+        default: ""
       xcode:
         description: "Xcode"
-        type: choice
-        options: ["26.2"]
+        type: string
         default: "26.2"
 
 permissions:
   contents: read
 
-concurrency:
-  group: e2e-${{ inputs.app }}-${{ inputs.trio }}-${{ inputs.submodules }}-${{ inputs.pump }}-${{ inputs.pump_setup }}
-  cancel-in-progress: false
-
 jobs:
   e2e:
-    if: ${{ !inputs.comment_on_run }}
     runs-on: [self-hosted, macOS, worker]
     # several pump scenarios run an agent pass each (harness/rounds.py)
     timeout-minutes: ${{ (inputs.pump_scenarios != '' || inputs.pump_scenario == 'auto') && 360 || 150 }}
@@ -151,6 +141,7 @@ jobs:
       IN_PUMP_SCENARIOS: ${{ inputs.pump_scenarios }}
       IN_AGENT_MINUTES: ${{ inputs.agent_minutes }}
       IN_FAKETANDEM_REF: ${{ inputs.faketandem_ref }}
+      IN_POD_REF: ${{ inputs.pod_ref }}
       IN_WATCH_MODEL: ${{ inputs.watch_model || 'default' }}
       IN_AGENT_INSTRUCTIONS: ${{ inputs.agent_instructions }}
       TH_XCODE_APP: /Applications/Xcode_${{ inputs.xcode }}.app
@@ -225,7 +216,7 @@ jobs:
             [ -z "$IN_FAKETANDEM_REF" ] || args+=(--faketandem-ref "$IN_FAKETANDEM_REF")
           elif [[ "$IN_PUMP" == pod-* ]]; then
             args+=(--pump "$IN_PUMP" --pump-setup "$IN_PUMP_SETUP")
-            [ -z "$IN_FAKETANDEM_REF" ] || args+=(--pod-ref "$IN_FAKETANDEM_REF")
+            [ -z "$IN_POD_REF" ] || args+=(--pod-ref "$IN_POD_REF")
           fi
           # The runner's bash has -e; keep going so the run dir is recorded even when the run fails.
           rc=0
@@ -509,114 +500,3 @@ jobs:
             echo "::error::The agent step failed before the agent started: the harness could not set up the sandbox or its daemons (see the step's log)."
           fi
           exit 1
-
-  comment:
-    if: ${{ inputs.comment_on_run }}
-    runs-on: [self-hosted, macOS, worker]
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      actions: read
-    env:
-      IN_APP: ${{ inputs.app || 'trio' }}
-      IN_TRIO: ${{ inputs.trio }}
-      IN_SUBMODULES: ${{ inputs.submodules }}
-      IN_CHERRY_PICK: ${{ inputs.cherry_pick }}
-      IN_SUBMODULE_CHERRY_PICK: ${{ inputs.submodule_cherry_pick }}
-      IN_RUN_ID: ${{ inputs.comment_on_run }}
-      IN_BODY: ${{ inputs.comment_body }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Validate inputs
-        id: v
-        run: |
-          [[ $IN_RUN_ID =~ ^[0-9]+$ ]] || { echo "::error::comment_on_run must be a workflow run id"; exit 1; }
-          python3 ci/inputs.py "$RUNNER_TEMP/e2e-args" >> "$GITHUB_OUTPUT"
-
-      # Fails where the trio-test-harness-runner App is not installed (nightscout); the PR comment step then fails
-      # the job, after writing comment.md, which is attached to the run either way.
-      - name: GitHub App token (PR owner)
-        id: token
-        if: steps.v.outputs.pr != ''
-        continue-on-error: true
-        uses: actions/create-github-app-token@v2
-        with:
-          app-id: ${{ secrets.TRIO_E2E_APP_ID }}
-          private-key: ${{ secrets.TRIO_E2E_APP_KEY }}
-          owner: ${{ steps.v.outputs.pr_owner }}
-
-      - name: Download the run
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ inputs.app || 'trio' }}-e2e-${{ inputs.comment_on_run }}
-          run-id: ${{ inputs.comment_on_run }}
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/run
-
-      - name: Python environment
-        run: |
-          set -euo pipefail
-          uv venv --quiet .venv
-          uv pip install --quiet --python .venv/bin/python -r requirements.txt
-
-      - name: PR comment
-        id: comment
-        env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
-          PR: ${{ steps.v.outputs.pr }}
-          PR_OWNER: ${{ steps.v.outputs.pr_owner }}
-          # As for the e2e job's comment: screenshots are uploaded with a user PAT that reaches only this private repo,
-          # so only PRs in jwoglom's repos show them inline; comment.md links the uploads either way.
-          TH_UPLOAD_TOKEN: ${{ secrets.TRIO_TEST_HARNESS_USER_PAT }}
-          TH_UPLOAD_REPO: ${{ github.repository }}
-          TH_COMMENT_INLINE_IMAGES: ${{ steps.v.outputs.pr_owner == 'jwoglom' && '1' || '0' }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ inputs.comment_on_run }}
-        # The comment's markdown is always written to the downloaded run's comment.md and attached to this run below,
-        # posted or not; the job fails whenever the comment was not posted.
-        run: |
-          set -uo pipefail
-          comment_file() {
-            [ -s "$RUNNER_TEMP/run/comment.md" ] || ./trio-test-harness report comment-md --run "$RUNNER_TEMP/run" "${args[@]}" >/dev/null \
-              || echo "::warning title=comment.md not written::see this step's log"
-          }
-          fail() {
-            comment_file
-            echo "note=not posted: $1; the comment's markdown is attached as comment.md" >> "$GITHUB_OUTPUT"
-            echo "::error title=PR comment not posted::$1; the comment's markdown is attached as comment.md"
-            exit 1
-          }
-          # Without comment_body, the comment is generated from the run (steps, highlights, agent summary), as the
-          # e2e job's own post_comment would have written it.
-          args=(--artifact-url "$RUN_URL")
-          if [ -n "$IN_BODY" ]; then
-            printf '%s\n' "$IN_BODY" > "$RUNNER_TEMP/body.md"
-            args+=(--body "$RUNNER_TEMP/body.md")
-          fi
-          rm -f "$RUNNER_TEMP/run/comment.md"   # the earlier run's own, not this comment
-          [ -n "$PR" ] || fail "trio, submodules or cherry_pick must name the PR to comment on"
-          [ -n "$GH_TOKEN" ] || fail "no token for $PR_OWNER: the trio-test-harness-runner App is not installed there"
-          if out=$(./trio-test-harness report pr "$PR" --run "$RUNNER_TEMP/run" "${args[@]}" 2>&1); then
-            echo "$out" | tail -5
-            echo "note=posted $(echo "$out" | tail -1)" >> "$GITHUB_OUTPUT"
-            comment_file
-          else
-            echo "$out" | tail -20
-            fail "posting failed (see this step's log)"
-          fi
-
-      - name: Job summary
-        if: always() && steps.comment.outputs.note != ''
-        env:
-          RUN_DIR: ${{ runner.temp }}/run
-          COMMENT_NOTE: ${{ steps.comment.outputs.note }}
-        run: python3 ci/summary.py "$RUN_DIR" --agent-summary "$RUN_DIR/agent-summary.md" --comment-note "$COMMENT_NOTE" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload comment.md (unzipped)
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          path: ${{ runner.temp }}/run/comment.md
-          archive: false
-          retention-days: 14
-          if-no-files-found: ignore

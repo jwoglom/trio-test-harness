@@ -1,0 +1,241 @@
+"""Writes the e2e workflows people start: one per app and pump, each a thin caller of the shared job in e2e.yml.
+
+    python3 ci/workflows.py            # write .github/workflows/{trio,loop}-e2e-{simulator,tandemkit,dash,o5}.yml
+    python3 ci/workflows.py --check    # exit 1 if a file is missing or differs from what this would write
+
+                 simulator                TandemKit                DASH                O5
+    Trio         trio-e2e-simulator.yml   trio-e2e-tandemkit.yml   trio-e2e-dash.yml   trio-e2e-o5.yml
+    Loop         loop-e2e-simulator.yml   loop-e2e-tandemkit.yml   loop-e2e-dash.yml   loop-e2e-o5.yml
+
+The app and the pump are fixed by the workflow, so each offers only the inputs its pump has: the pump's setup and
+history for TandemKit (faketandem), the pump's setup and pod's ref for a pod, neither for the Pump Simulator. Everything
+else about a run is the same eight times over, which is why the files are written from here and not by hand:
+`tests/test_workflows.py` fails when one was edited, or this was and they were not written again. ./trio-test-ci picks
+the file from --app and --pump (`workflow_file` here is its table too).
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+WORKFLOWS = REPO_ROOT / ".github" / "workflows"
+MAX_INPUTS = 25         # workflow_dispatch takes no more
+
+# key -> the app's name, the input that takes its own PR or branch, its repo and what a blank input checks out
+APPS = {
+    "trio": {"name": "Trio", "ref": "trio", "repo": "nightscout/Trio", "base": "dev"},
+    "loop": {"name": "Loop", "ref": "loop", "repo": "LoopKit/LoopWorkspace", "base": "feat/tandem-closed-beta"},
+}
+# --pump value -> the workflow's name in brackets, its file's suffix, and what it is
+PUMPS = {
+    "simulator": {"title": "simulator", "slug": "simulator", "what": "the app's Pump Simulator and simulated CGM"},
+    "faketandem": {"title": "TandemKit", "slug": "tandemkit",
+                   "what": "TandemKit against faketandem, an emulated Tandem Mobi (harness/faketandem.py)"},
+    "pod-dash": {"title": "DASH", "slug": "dash",
+                 "what": "OmnipodKit against pod, an emulated Omnipod DASH pod (harness/pod.py)"},
+    "pod-o5": {"title": "O5", "slug": "o5", "what": "OmnipodKit against pod, an emulated Omnipod 5 pod (harness/pod.py)"},
+}
+# What a blank PR-or-branch input means where the app's base branch cannot work with the pump: Loop's base branch pins
+# an OmnipodKit that mocks the pod in the Simulator, and next-dev one that talks to it (pod.check_source refuses the
+# first). The form shows it as the input's default, and a cleared field still means it.
+REF_DEFAULTS = {("loop", "pod-dash"): "next-dev", ("loop", "pod-o5"): "next-dev"}
+
+
+def workflow_file(app: str, pump: str) -> str:
+    return f"{app}-e2e-{PUMPS[pump]['slug']}.yml"
+
+
+def workflow_name(app: str, pump: str) -> str:
+    return f"{APPS[app]['name']} e2e ({PUMPS[pump]['title']})"
+
+
+def scenarios() -> list[str]:
+    sys.path.insert(0, str(REPO_ROOT))
+    from harness.faketandem import SCENARIOS
+    return list(SCENARIOS)
+
+
+def inputs(app: str, pump: str) -> list[tuple[str, dict]]:
+    """The workflow's inputs, in the order its form shows them."""
+    a = APPS[app]
+    pod, tandem = pump.startswith("pod-"), pump == "faketandem"
+    cgm = "CGM Simulator" if app == "loop" else "Glucose Simulator"
+    default = REF_DEFAULTS.get((app, pump))
+    if tandem and app == "trio":
+        blank = ("blank: the branch that pins the submodule PR's TandemKit; without a submodule PR, name a branch that "
+                 "has TandemKit, e.g. feat/tandem-closed-beta")
+    elif default:
+        blank = (f"blank: {default}, which pins an OmnipodKit that talks to the pod; {a['base']}, the harness's own "
+                 "default for Loop, does not")
+    else:
+        blank = f"blank: {a['base']}, or the branch that has the submodule"
+    out: list[tuple[str, dict]] = [
+        (a["ref"], {"description": f"PR or branch of {a['repo']} (PR link, owner/repo#N, a PR number, or a branch; {blank})",
+                    "type": "string", **({"default": default} if default else {})}),
+        ("submodules", {"description": "Submodules (PR links or branches: PR link, owner/repo#N, or NAME@branch; "
+                                       "space-separated)", "type": "string"}),
+        ("cherry_pick", {"description": f"Cherry-pick onto {a['repo']}, in order (its PR = its own commits, commit sha, "
+                                        "A..B, or branch; space-separated)", "type": "string"}),
+        ("submodule_cherry_pick", {"description": "Cherry-pick onto submodules, in order (submodule PR, NAME@sha, "
+                                                  "NAME@A..B, NAME@branch; space-separated)", "type": "string"}),
+    ]
+    if not tandem:      # TandemKit's virtual pump exists in Debug builds only
+        out.append(("configuration", {"description": "Build configuration", "type": "choice",
+                                      "options": ["Debug", "Release"], "default": "Debug"}))
+    out.append(("skip_onboarding", {"description": "Skip onboarding", "type": "boolean", "default": True}))
+    if tandem:
+        smoke = f"After launch, add the {cgm} (the Tandem pump follows pump_setup). Off: stop at the home screen"
+    elif pod:
+        smoke = (f"After launch, add the {cgm} and, with pump_setup preseed, pair the pod. Off: stop at the home screen, "
+                 "the pod unpaired")
+    else:
+        smoke = f"After launch, add the {cgm} and the Pump Simulator. Off: stop at the home screen"
+    out.append(("smoke", {"description": smoke, "type": "boolean", "default": True}))
+    if tandem:
+        out += [
+            ("pump_setup", {"description": "preseed (the app starts with the pump already paired) or walk (the agent "
+                                           "pairs it in the app)",
+                            "type": "choice", "options": ["preseed", "walk"], "default": "preseed"}),
+            ("pump_scenario", {"description": "What the pump did in the hours before the app connects (none: no history; "
+                                              "auto: a small model picks up to 4 from the PRs, run one after another). "
+                                              "Each preset is described in the README's faketandem section",
+                               "type": "choice", "options": ["none", "auto", *scenarios()], "default": "none"}),
+            ("pump_scenarios", {"description": "Several presets, comma-separated, tested one after another in this job, "
+                                               "each from a new pump and a reinstalled app, with an agent pass each "
+                                               "(overrides pump_scenario; at most 6)", "type": "string"}),
+            ("faketandem_ref", {"description": "faketandem branch, tag or commit to build (blank: main)", "type": "string"}),
+        ]
+    if pod:
+        out += [
+            ("pump_setup", {"description": "preseed (the smoke stage pairs, primes and starts the pod through the app's "
+                                           "own setup) or walk (the agent pairs it in the app)",
+                            "type": "choice", "options": ["preseed", "walk"], "default": "preseed"}),
+            ("pod_ref", {"description": "LoopKit/pod branch or tag to build (blank: main)", "type": "string"}),
+        ]
+    out += [
+        ("devices", {"description": "Devices: phone (the iPhone app only), phone+watch (also the app's Watch app on a "
+                                    "paired watch simulator), or auto (a small model decides from the app's and "
+                                    "submodules' PRs)",
+                     "type": "choice", "options": ["phone", "phone+watch", "auto"], "default": "phone"}),
+        ("watch_model", {"description": "Watch size when the watch is used (default: TH_WATCH_SIM_DEVICE, Apple Watch "
+                                        "Series 11 (46mm))",
+                         "type": "choice", "options": ["default", "40mm", "41mm", "42mm", "44mm", "45mm", "46mm", "49mm"],
+                         "default": "default"}),
+        ("claude_model", {"description": "Claude model for the agent (sonnet, opus, haiku, or a model ID)",
+                          "type": "string", "default": "sonnet"}),
+        ("agent_instructions", {"description": "Extra focus for the agent", "type": "string"}),
+        ("agent_minutes", {"description": "Agent time limit (minutes)" + (", per pump scenario" if tandem else ""),
+                           "type": "number", "default": 30}),
+        ("post_comment", {"description": "Post PR comment", "type": "boolean", "default": False}),
+        ("sim_device", {"description": "Simulator device", "type": "string", "default": "iPhone 17"}),
+        ("sim_runtime", {"description": "Simulator runtime, e.g. iOS 26.3 (blank: newest installed)", "type": "string"}),
+        ("xcode", {"description": "Xcode", "type": "choice", "options": ["26.2"], "default": "26.2"}),
+    ]
+    return out
+
+
+def _scalar(v) -> str:
+    """A YAML scalar: true/false, a number, or a double-quoted string (JSON's quoting is YAML's)."""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return str(v)
+    return json.dumps(v, ensure_ascii=False)
+
+
+def render(app: str, pump: str) -> str:
+    a, p = APPS[app], PUMPS[pump]
+    emulated = pump != "simulator"
+    fields = inputs(app, pump)
+    ref = a["ref"]
+    setup = "${{ format(' ({0})', inputs.pump_setup) }}" if emulated else ""
+    if (fallback := REF_DEFAULTS.get((app, pump))):
+        # the branch is always part of the run: a cleared field means the workflow's default
+        source = f"${{{{ inputs.{ref} || '{fallback}' }}}}${{{{ inputs.submodules && ' + ' || '' }}}}"
+    else:
+        # a blank field with a submodule PR leaves the branch to the harness (the one that pins that submodule)
+        source = (f"${{{{ inputs.{ref} || (!inputs.submodules && '{a['base']}') || '' }}}}"
+                  f"${{{{ inputs.{ref} && inputs.submodules && ' + ' || '' }}}}")
+    lines = [
+        "# Written by ci/workflows.py: edit that and run it, not this file (tests/test_workflows.py checks).",
+        f"# {a['name']} on the iOS Simulator with {p['what']}:",
+        "# the shared e2e job (e2e.yml), with the app and the pump fixed and the inputs this pump has.",
+        f"#   gh workflow run {workflow_file(app, pump)} -R jwoglom/trio-test-harness -f {ref}=<PR or branch> -f post_comment=true",
+        f"#   ./trio-test-ci <PR or branch>{'' if app == 'trio' else ' --app loop'}{' --pump ' + pump if emulated else ''}",
+        f"name: {workflow_name(app, pump)}",
+        # what is under test: the app's PR or branch (or what a blank one checks out), then the submodules
+        f"run-name: \"{a['name']} {p['title']}: {source}${{{{ inputs.submodules }}}}{setup}\"",
+        "",
+        "on:",
+        "  workflow_dispatch:",
+        "    inputs:",
+    ]
+    for name, spec in fields:
+        lines.append(f"      {name}:")
+        lines.append(f"        description: {_scalar(spec['description'])}")
+        lines.append(f"        type: {spec['type']}")
+        if "options" in spec:
+            lines.append("        options: [" + ", ".join(_scalar(o) for o in spec["options"]) + "]")
+        if "default" in spec:
+            lines.append(f"        default: {_scalar(spec['default'])}")
+    lines += [
+        "",
+        "permissions:",
+        "  contents: read",
+        "",
+        "concurrency:",
+        f"  group: e2e-{app}-{pump}-${{{{ inputs.{ref} }}}}-${{{{ inputs.submodules }}}}"
+        + ("-${{ inputs.pump_setup }}" if emulated else ""),
+        "  cancel-in-progress: false",
+        "",
+        "jobs:",
+        "  e2e:",
+        "    uses: ./.github/workflows/e2e.yml",
+        "    secrets: inherit",
+        "    with:",
+        f"      app: {app}",
+        f"      pump: {pump}",
+    ]
+    for name, spec in fields:
+        if name == ref:
+            # the shared job's name for the app's own PR or branch; a cleared field means the workflow's default
+            fallback = REF_DEFAULTS.get((app, pump))
+            lines.append(f"      trio: ${{{{ inputs.{name}{f" || '{fallback}'" if fallback else ''} }}}}")
+        elif spec["type"] == "number":
+            # the shared job takes agent_minutes as a string: a called workflow takes only the type it declares
+            lines.append(f"      {name}: ${{{{ format('{{0}}', inputs.{name}) }}}}")
+        else:
+            lines.append(f"      {name}: ${{{{ inputs.{name} }}}}")
+    return "\n".join(lines) + "\n"
+
+
+def all_workflows() -> dict[str, str]:
+    return {workflow_file(app, pump): render(app, pump) for app in APPS for pump in PUMPS}
+
+
+def stale() -> list[str]:
+    """The files that are missing or differ from what `render` writes."""
+    return [name for name, text in all_workflows().items()
+            if not (WORKFLOWS / name).is_file() or (WORKFLOWS / name).read_text() != text]
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv == ["--check"]:
+        out = stale()
+        for name in out:
+            print(f"{WORKFLOWS / name} is not what ci/workflows.py writes; run: python3 ci/workflows.py")
+        return 1 if out else 0
+    if argv:
+        print(__doc__)
+        return 2
+    for name, text in all_workflows().items():
+        (WORKFLOWS / name).write_text(text)
+        print(WORKFLOWS / name)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,4 +1,5 @@
-"""Turn the e2e workflow's inputs into trio-test-e2e arguments.
+"""Turn the e2e job's inputs (.github/workflows/e2e.yml, called by the workflow of each app and pump) into trio-test-e2e
+arguments.
 
     IN_APP=trio|loop IN_TRIO="<PR or branch of the app's repo>" IN_SUBMODULES="<PR links or NAME@branch ...>" \
         IN_CHERRY_PICK="<PRs, shas, A..B, branches>" python ci/inputs.py ARGS_FILE

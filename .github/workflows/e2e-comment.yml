@@ -1,0 +1,140 @@
+# Posts the comment of an earlier e2e run, with its screenshots, on a PR. It tests nothing: it downloads that run's
+# artifact (any of the Trio/Loop e2e workflows' runs) and runs `trio-test-harness report pr` on it. Without `body` the
+# comment is generated from the run, as that run's own post_comment would have written it; with it, `body` is posted
+# instead (`report pr --body`):
+#   gh workflow run e2e-comment.yml -R jwoglom/trio-test-harness -f pr=jwoglom/TandemKit#609 -f run_id=40232151326
+#   gh workflow run e2e-comment.yml -R jwoglom/trio-test-harness -f pr=jwoglom/TandemKit#609 -f run_id=40232151326 \
+#     -F body=@comment.md
+name: e2e comment (from an earlier run)
+run-name: "comment from e2e run ${{ inputs.run_id }} on ${{ inputs.pr }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "The PR to comment on (PR link or owner/repo#N; a bare number is a PR of the app's own repo)"
+        type: string
+        required: true
+      run_id:
+        description: "Run ID of the earlier e2e run whose comment and screenshots to post"
+        type: string
+        required: true
+      app:
+        description: "The app that run tested (it names the run's artifact)"
+        type: choice
+        options: [trio, loop]
+        default: trio
+      body:
+        description: "Markdown to post (blank: generated from the run). ![caption](./screenshots/NNN.png) embeds one of that run's screenshots"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  comment:
+    runs-on: [self-hosted, macOS, worker]
+    timeout-minutes: 15
+    env:
+      # Inputs reach scripts only through env, never interpolated into them. ci/inputs.py reads the PR as it reads an
+      # e2e run's: IN_TRIO takes a PR of any repo, and IN_APP says whose a bare number is.
+      IN_APP: ${{ inputs.app || 'trio' }}
+      IN_TRIO: ${{ inputs.pr }}
+      IN_RUN_ID: ${{ inputs.run_id }}
+      IN_BODY: ${{ inputs.body }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate inputs
+        id: v
+        run: |
+          [[ $IN_RUN_ID =~ ^[0-9]+$ ]] || { echo "::error::run_id must be a workflow run id"; exit 1; }
+          python3 ci/inputs.py "$RUNNER_TEMP/e2e-args" >> "$GITHUB_OUTPUT"
+
+      # Fails where the trio-test-harness-runner App is not installed (nightscout); the PR comment step then fails
+      # the job, after writing comment.md, which is attached to the run either way.
+      - name: GitHub App token (PR owner)
+        id: token
+        if: steps.v.outputs.pr != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.TRIO_E2E_APP_ID }}
+          private-key: ${{ secrets.TRIO_E2E_APP_KEY }}
+          owner: ${{ steps.v.outputs.pr_owner }}
+
+      - name: Download the run
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.app || 'trio' }}-e2e-${{ inputs.run_id }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/run
+
+      - name: Python environment
+        run: |
+          set -euo pipefail
+          uv venv --quiet .venv
+          uv pip install --quiet --python .venv/bin/python -r requirements.txt
+
+      - name: PR comment
+        id: comment
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          PR: ${{ steps.v.outputs.pr }}
+          PR_OWNER: ${{ steps.v.outputs.pr_owner }}
+          # As for the e2e job's comment: screenshots are uploaded with a user PAT that reaches only this private repo,
+          # so only PRs in jwoglom's repos show them inline; comment.md links the uploads either way.
+          TH_UPLOAD_TOKEN: ${{ secrets.TRIO_TEST_HARNESS_USER_PAT }}
+          TH_UPLOAD_REPO: ${{ github.repository }}
+          TH_COMMENT_INLINE_IMAGES: ${{ steps.v.outputs.pr_owner == 'jwoglom' && '1' || '0' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ inputs.run_id }}
+        # The comment's markdown is always written to the downloaded run's comment.md and attached to this run below,
+        # posted or not; the job fails whenever the comment was not posted.
+        run: |
+          set -uo pipefail
+          comment_file() {
+            [ -s "$RUNNER_TEMP/run/comment.md" ] || ./trio-test-harness report comment-md --run "$RUNNER_TEMP/run" "${args[@]}" >/dev/null \
+              || echo "::warning title=comment.md not written::see this step's log"
+          }
+          fail() {
+            comment_file
+            echo "note=not posted: $1; the comment's markdown is attached as comment.md" >> "$GITHUB_OUTPUT"
+            echo "::error title=PR comment not posted::$1; the comment's markdown is attached as comment.md"
+            exit 1
+          }
+          # Without a body, the comment is generated from the run (steps, highlights, agent summary), as the e2e
+          # job's own post_comment would have written it.
+          args=(--artifact-url "$RUN_URL")
+          if [ -n "$IN_BODY" ]; then
+            printf '%s\n' "$IN_BODY" > "$RUNNER_TEMP/body.md"
+            args+=(--body "$RUNNER_TEMP/body.md")
+          fi
+          rm -f "$RUNNER_TEMP/run/comment.md"   # the earlier run's own, not this comment
+          [ -n "$PR" ] || fail "pr must name the PR to comment on (a PR link or owner/repo#N), not a branch"
+          [ -n "$GH_TOKEN" ] || fail "no token for $PR_OWNER: the trio-test-harness-runner App is not installed there"
+          if out=$(./trio-test-harness report pr "$PR" --run "$RUNNER_TEMP/run" "${args[@]}" 2>&1); then
+            echo "$out" | tail -5
+            echo "note=posted $(echo "$out" | tail -1)" >> "$GITHUB_OUTPUT"
+            comment_file
+          else
+            echo "$out" | tail -20
+            fail "posting failed (see this step's log)"
+          fi
+
+      - name: Job summary
+        if: always() && steps.comment.outputs.note != ''
+        env:
+          RUN_DIR: ${{ runner.temp }}/run
+          COMMENT_NOTE: ${{ steps.comment.outputs.note }}
+        run: python3 ci/summary.py "$RUN_DIR" --agent-summary "$RUN_DIR/agent-summary.md" --comment-note "$COMMENT_NOTE" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload comment.md (unzipped)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/run/comment.md
+          archive: false
+          retention-days: 14
+          if-no-files-found: ignore

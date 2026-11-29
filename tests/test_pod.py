@@ -3,7 +3,6 @@ simulator: a stand-in pod (HTTP), a stand-in pod binary for the supervisor, and 
 import contextlib
 import json
 import os
-import re
 import signal
 import stat
 import subprocess
@@ -506,13 +505,13 @@ class Pipeline(unittest.TestCase):
         sim = Namespace(**{**vars(args), "pump": "simulator"})
         self.assertEqual(pipeline.smoke_devices(sim), ["Glucose Simulator", "Pump Simulator"])
 
-    def test_the_workflow_offers_the_same_pumps(self):
-        from harness import pipeline
-        text = (REPO_ROOT / ".github" / "workflows" / "e2e.yml").read_text()
-        m = re.search(r"^      pump:\n(?:.*\n)*?        options: \[([^\]]+)\]", text, re.M)
-        self.assertEqual([o.strip() for o in m.group(1).split(",")], pipeline.PUMPS)
-        inputs = text.split("    inputs:\n", 1)[1].split("\npermissions:", 1)[0]
-        self.assertLessEqual(len(re.findall(r"^      \w+:\s*$", inputs, re.M)), 25, "workflow_dispatch takes 25 inputs")
+    def test_each_pod_has_its_workflows(self):
+        # one workflow per app and pump (ci/workflows.py; tests/test_workflows.py has the rest)
+        for name in ("trio-e2e-dash.yml", "trio-e2e-o5.yml", "loop-e2e-dash.yml", "loop-e2e-o5.yml"):
+            text = (REPO_ROOT / ".github" / "workflows" / name).read_text()
+            pump = "pod-o5" if "o5" in name else "pod-dash"
+            self.assertIn(f"      pump: {pump}\n", text)
+            self.assertIn("      pod_ref: ${{ inputs.pod_ref }}\n", text)
 
 
 class AgentNotes(unittest.TestCase):
