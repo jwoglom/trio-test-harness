@@ -1,5 +1,6 @@
-"""The e2e workflows: the eight that people start (written by ci/workflows.py), the shared job they call (e2e.yml),
-the comment workflow, and ./trio-test-ci, which picks one of the eight. Read as text: the files have one layout."""
+"""The e2e workflows: the eight of one app and pump (written by ci/workflows.py), the job they call (e2e.yml, which
+started by hand is "Combined e2e"), the comment workflow, and ./trio-test-ci, which picks among them. Read as text:
+the files have one layout."""
 import importlib.machinery
 import importlib.util
 import re
@@ -23,12 +24,14 @@ PUMP_INPUTS = {"simulator": {"configuration"}, "faketandem": {"pump_setup", "pum
                "pod-dash": {"configuration", "pump_setup", "pod_ref"}, "pod-o5": {"configuration", "pump_setup", "pod_ref"}}
 
 
-def inputs_of(text: str) -> dict[str, dict]:
-    """A workflow's inputs: name -> {type, default?, options?}, from the block under `    inputs:`."""
-    block = text.split("    inputs:\n", 1)[1].split("\npermissions:", 1)[0]
+def inputs_of(text: str, trigger: str = "workflow_dispatch") -> dict[str, dict]:
+    """A trigger's inputs: name -> {type, default?, options?}, from the block under its `    inputs:`."""
+    block = text.split(f"  {trigger}:\n    inputs:\n", 1)[1]
     out: dict[str, dict] = {}
     name = None
     for line in block.splitlines():
+        if re.match(r"\S|  \S", line):      # the next trigger, or the end of `on:`
+            break
         if (m := re.fullmatch(r"      (\w+):", line)):
             name = m.group(1)
             out[name] = {}
@@ -53,7 +56,13 @@ def trio_test_ci():
     return module
 
 
-SHARED = inputs_of((WORKFLOWS / "e2e.yml").read_text())
+JOB = (WORKFLOWS / "e2e.yml").read_text()
+SHARED = inputs_of(JOB, "workflow_call")          # what a calling workflow passes
+COMBINED = inputs_of(JOB, "workflow_dispatch")    # what "Combined e2e" offers when started by hand
+
+
+def options(spec: dict) -> list[str]:
+    return [o.strip().strip('"') for o in spec["options"].strip("[]").split(",")]
 
 
 class Written(unittest.TestCase):
@@ -82,8 +91,7 @@ class Inputs(unittest.TestCase):
     def test_tandemkit_offers_every_scenario_in_order(self):
         from harness.faketandem import SCENARIOS
         for app in W.APPS:
-            options = inputs_of(text_of(app, "faketandem"))["pump_scenario"]["options"]
-            self.assertEqual([o.strip('"') for o in options.strip("[]").split(", ")], ["none", "auto", *SCENARIOS])
+            self.assertEqual(options(inputs_of(text_of(app, "faketandem"))["pump_scenario"]), ["none", "auto", *SCENARIOS])
 
     def test_a_blank_branch_is_the_one_for_the_pump(self):
         # TandemKit: the app's branch that has it. A pod on Loop: the branch whose OmnipodKit talks to one.
@@ -102,13 +110,51 @@ class Inputs(unittest.TestCase):
                 self.assertEqual(with_of(text)["trio"], f"${{{{ inputs.{app} }}}}", (app, pump))
 
 
-class SharedJob(unittest.TestCase):
-    def test_it_is_only_ever_called(self):
-        text = (WORKFLOWS / "e2e.yml").read_text()
-        self.assertIn("  workflow_call:\n", text)
-        self.assertNotIn("workflow_dispatch", text)
-        self.assertNotIn("comment_on_run", text)
+class Combined(unittest.TestCase):
+    """e2e.yml started by hand: every app and pump, with all the parameters, as before there were eight."""
 
+    def test_it_is_combined_e2e_and_the_job_the_others_call(self):
+        self.assertIn("\nname: Combined e2e\n", JOB)
+        self.assertIn("  workflow_dispatch:\n    inputs:\n", JOB)
+        self.assertIn("  workflow_call:\n    inputs:\n", JOB)
+
+    def test_it_has_every_parameter_but_the_comment_mode(self):
+        want = ["app", "trio", "submodules", "cherry_pick", "submodule_cherry_pick", "configuration", "skip_onboarding",
+                "smoke", "pump", "pump_setup", "pump_scenario", "pump_scenarios", "faketandem_ref", "pod_ref", "devices",
+                "watch_model", "claude_model", "agent_instructions", "agent_minutes", "post_comment", "sim_device",
+                "sim_runtime", "xcode"]
+        self.assertEqual(list(COMBINED), want)
+        self.assertLessEqual(len(COMBINED), W.MAX_INPUTS)
+        for gone in ("comment_on_run", "comment_body"):
+            self.assertNotIn(f"      {gone}:", JOB)
+            self.assertNotIn(f"inputs.{gone}", JOB)
+
+    def test_its_choices_are_the_harnesss(self):
+        from harness import pipeline
+        from harness.faketandem import SCENARIOS
+        self.assertEqual(options(COMBINED["pump"]), pipeline.PUMPS)
+        self.assertEqual(options(COMBINED["pump_scenario"]), ["none", "auto", *SCENARIOS])
+        self.assertEqual(options(COMBINED["app"]), list(W.APPS))
+
+    def test_both_ways_in_declare_the_same_inputs(self):
+        # the job reads `inputs` and cannot tell a run started here from one that was called
+        self.assertEqual(set(COMBINED), set(SHARED))
+        for name, spec in COMBINED.items():
+            called = SHARED[name]
+            self.assertEqual(called["type"], "boolean" if spec["type"] == "boolean" else "string", name)
+            if "default" in spec:
+                self.assertEqual(spec["default"].strip('"'), called["default"].strip('"'), name)
+            else:
+                self.assertEqual(called["default"], '""', name)
+
+    def test_one_concurrency_group_for_both(self):
+        self.assertIn("\nconcurrency:\n  group: e2e-${{ inputs.app }}-${{ inputs.trio }}-${{ inputs.submodules }}-"
+                      "${{ inputs.pump }}-${{ inputs.pump_setup }}\n  cancel-in-progress: false\n", JOB)
+        for (app, pump) in NAMES:
+            self.assertNotIn("\nconcurrency:", text_of(app, pump), (app, pump))
+
+
+class SharedJob(unittest.TestCase):
     def test_every_caller_passes_inputs_the_job_has_in_the_type_it_declares(self):
         for (app, pump) in NAMES:
             text = text_of(app, pump)
@@ -136,7 +182,7 @@ class SharedJob(unittest.TestCase):
                          ("simulator", "preseed", "Debug"))
 
     def test_the_pod_ref_reaches_the_pod(self):
-        text = (WORKFLOWS / "e2e.yml").read_text()
+        text = JOB
         self.assertIn("IN_POD_REF: ${{ inputs.pod_ref }}", text)
         self.assertIn('args+=(--pod-ref "$IN_POD_REF")', text)
         self.assertIn('args+=(--faketandem-ref "$IN_FAKETANDEM_REF")', text)
@@ -164,7 +210,7 @@ def args(**kw) -> Namespace:
     base = dict(trio="", app=None, submodule=[], submodule_cherry_pick=[], cherry_pick=[], configuration=None,
                 walk_onboarding=False, no_smoke=False, pump=None, pump_setup=None, pump_scenario=None,
                 faketandem_ref=None, pod_ref=None, devices=None, watch_model=None, model=None, instructions=None,
-                agent_minutes=None, comment=False, sim_device=None, sim_runtime=None, xcode=None)
+                agent_minutes=None, comment=False, sim_device=None, sim_runtime=None, xcode=None, combined=False)
     return Namespace(**{**base, **kw})
 
 
@@ -197,6 +243,27 @@ class TrioTestCi(unittest.TestCase):
         self.assertEqual(self.ci.workflow_fields(args(pump="pod-dash", pod_ref="my-branch"))["pod_ref"], "my-branch")
         self.assertEqual(self.ci.workflow_fields(args(pump="faketandem", pump_scenario="a,b")), {"pump_scenarios": "a,b"})
         self.assertEqual(self.ci.workflow_fields(args()), {})
+
+    def test_combined_sends_the_app_and_the_pump_as_inputs(self):
+        self.assertEqual(self.ci.workflow_file("loop", "pod-o5", combined=True), "e2e.yml")
+        everything = dict(trio="feat/x", submodule=["o/r#1"], cherry_pick=["abc1234"], submodule_cherry_pick=["o/r#2"],
+                          walk_onboarding=True, no_smoke=True, devices="auto", watch_model="41mm", model="opus",
+                          instructions="look", agent_minutes=20, comment=True, sim_device="iPhone 17",
+                          sim_runtime="iOS 26.3", xcode="26.2", combined=True)
+        extra = {"simulator": dict(configuration="Release"),
+                 "faketandem": dict(pump_setup="walk", pump_scenario="recent-doses", faketandem_ref="main", configuration="Debug"),
+                 "pod-dash": dict(pump_setup="walk", pod_ref="main"), "pod-o5": dict(pump_setup="walk", pod_ref="main")}
+        for (app, pump) in NAMES:
+            fields = self.ci.workflow_fields(args(app=app, pump=pump, **everything, **extra[pump]))
+            self.assertEqual(set(fields) - set(COMBINED), set(), (app, pump))
+            self.assertEqual((fields["app"], fields["pump"], fields["trio"]), (app, pump, "feat/x"))
+            self.assertNotIn("loop", fields)
+        # what was not given is left to the workflow, as before the split
+        self.assertEqual(self.ci.workflow_fields(args(combined=True)), {})
+        self.assertEqual(self.ci.workflow_fields(args(combined=True, app="loop", submodule=["o/r#1"])),
+                         {"app": "loop", "submodules": "o/r#1"})
+        with self.assertRaises(SystemExit):
+            self.ci.workflow_fields(args(combined=True, pod_ref="x"))
 
     def test_an_option_of_another_pump_is_refused_here(self):
         for kw in (dict(pump_setup="walk"), dict(pump_scenario="recent-doses"), dict(faketandem_ref="x"), dict(pod_ref="x"),

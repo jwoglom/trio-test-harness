@@ -1,4 +1,4 @@
-"""Writes the e2e workflows people start: one per app and pump, each a thin caller of the shared job in e2e.yml.
+"""Writes the e2e workflows of one app and pump: eight thin callers of the job in e2e.yml.
 
     python3 ci/workflows.py            # write .github/workflows/{trio,loop}-e2e-{simulator,tandemkit,dash,o5}.yml
     python3 ci/workflows.py --check    # exit 1 if a file is missing or differs from what this would write
@@ -12,6 +12,9 @@ history for TandemKit (faketandem), the pump's setup and pod's ref for a pod, ne
 else about a run is the same eight times over, which is why the files are written from here and not by hand:
 `tests/test_workflows.py` fails when one was edited, or this was and they were not written again. ./trio-test-ci picks
 the file from --app and --pump (`workflow_file` here is its table too).
+
+e2e.yml is not written here. It holds the job, and is itself "Combined e2e": started by hand it takes the app and the
+pump as inputs beside all the others, as it did before there were eight.
 """
 from __future__ import annotations
 
@@ -170,7 +173,7 @@ def render(app: str, pump: str) -> str:
     lines = [
         "# Written by ci/workflows.py: edit that and run it, not this file (tests/test_workflows.py checks).",
         f"# {a['name']} on the iOS Simulator with {p['what']}:",
-        "# the shared e2e job (e2e.yml), with the app and the pump fixed and the inputs this pump has.",
+        "# the e2e job (e2e.yml, which is also Combined e2e), with the app and the pump fixed and this pump's inputs.",
         f"#   gh workflow run {workflow_file(app, pump)} -R jwoglom/trio-test-harness -f {ref}=<PR or branch> -f post_comment=true",
         f"#   ./trio-test-ci <PR or branch>{'' if app == 'trio' else ' --app loop'}{' --pump ' + pump if emulated else ''}",
         f"name: {workflow_name(app, pump)}",
@@ -194,11 +197,8 @@ def render(app: str, pump: str) -> str:
         "permissions:",
         "  contents: read",
         "",
-        "concurrency:",
-        f"  group: e2e-{app}-{pump}-${{{{ inputs.{ref} }}}}-${{{{ inputs.submodules }}}}"
-        + ("-${{ inputs.pump_setup }}" if emulated else ""),
-        "  cancel-in-progress: false",
-        "",
+        "# No concurrency group here: e2e.yml has it, from the inputs passed below, so the same test queues behind itself",
+        "# whether it was started here or as Combined e2e, and a caller never waits on a group its own job holds.",
         "jobs:",
         "  e2e:",
         "    uses: ./.github/workflows/e2e.yml",

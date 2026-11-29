@@ -1,6 +1,6 @@
 # Written by ci/workflows.py: edit that and run it, not this file (tests/test_workflows.py checks).
 # Loop on the iOS Simulator with the app's Pump Simulator and simulated CGM:
-# the shared e2e job (e2e.yml), with the app and the pump fixed and the inputs this pump has.
+# the e2e job (e2e.yml, which is also Combined e2e), with the app and the pump fixed and this pump's inputs.
 #   gh workflow run loop-e2e-simulator.yml -R jwoglom/trio-test-harness -f loop=<PR or branch> -f post_comment=true
 #   ./trio-test-ci <PR or branch> --app loop
 name: Loop e2e (simulator)
@@ -75,10 +75,8 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: e2e-loop-simulator-${{ inputs.loop }}-${{ inputs.submodules }}
-  cancel-in-progress: false
-
+# No concurrency group here: e2e.yml has it, from the inputs passed below, so the same test queues behind itself
+# whether it was started here or as Combined e2e, and a caller never waits on a group its own job holds.
 jobs:
   e2e:
     uses: ./.github/workflows/e2e.yml

@@ -508,8 +508,8 @@ inputs that pump has:
 | Trio | Trio e2e (simulator), `trio-e2e-simulator.yml` | Trio e2e (TandemKit), `trio-e2e-tandemkit.yml` | Trio e2e (DASH), `trio-e2e-dash.yml` | Trio e2e (O5), `trio-e2e-o5.yml` |
 | Loop | Loop e2e (simulator), `loop-e2e-simulator.yml` | Loop e2e (TandemKit), `loop-e2e-tandemkit.yml` | Loop e2e (DASH), `loop-e2e-dash.yml` | Loop e2e (O5), `loop-e2e-o5.yml` |
 
-All eight call one shared job, `.github/workflows/e2e.yml` (a reusable workflow: it cannot be started by itself), with
-the app and the pump fixed. `ci/workflows.py` writes the eight files; change an input there and run it
+All eight call one job, `.github/workflows/e2e.yml`, with the app and the pump fixed. `ci/workflows.py` writes the
+eight files; change an input there and run it
 (`tests/test_workflows.py` fails when the files and the script disagree). The TandemKit workflows add `pump_setup`,
 `pump_scenario`, `pump_scenarios` and `faketandem_ref` and always build Debug; the DASH and O5 ones add `pump_setup`
 and `pod_ref`; the simulator ones have neither. The app's own PR or branch is the input `trio` in Trio's workflows and
@@ -522,25 +522,31 @@ and `pod_ref`; the simulator ones have neither. The app's own PR or branch is th
 
 A ninth workflow, `e2e-comment.yml`, posts an earlier run's comment (see "PR reporting").
 
-Until 2026-11-29 there was one workflow, `e2e.yml`, with the app and the pump among its inputs. Anything that still
-starts it that way (a script, another repo's tooling, a saved `gh` command) has to change, because `e2e.yml` can no
-longer be dispatched and GitHub refuses an input a workflow does not declare:
+`e2e.yml` is also a workflow of its own, **Combined e2e**: started by hand it is every app and pump in one form, with
+all the parameters (`app` and `pump` beside everything in the table below). It is the workflow there was before the
+eight, under the same file name and inputs, so what started runs then still does (`gh workflow run e2e.yml -f app=loop
+-f pump=faketandem …`, a script, another repo's tooling). Two things changed for such a caller: `comment_on_run` and
+`comment_body` are gone (`e2e-comment.yml` does that, with `pr` and `run_id`), and a pod's ref is `pod_ref`. A blank
+branch there is the harness's own default (`dev`; Loop: `feat/tandem-closed-beta`), not the pump's.
+`./trio-test-ci --combined` starts it. GitHub starts only workflows whose file is on the default branch, so of all
+these it is the one a harness branch can be tried with before it is merged: `./trio-test-ci <PR> --combined --ref
+<branch>` runs that branch's job.
 
-| Before, on `e2e.yml` | Now |
+Moving a caller from Combined e2e to an app's and pump's own workflow:
+
+| On `e2e.yml` | On the app's and pump's workflow |
 |---|---|
-| `-f app=trio\|loop -f pump=simulator\|faketandem\|pod-dash\|pod-o5` | the workflow itself: `<trio\|loop>-e2e-<simulator\|tandemkit\|dash\|o5>.yml`. Neither is an input any more |
+| `-f app=trio\|loop -f pump=simulator\|faketandem\|pod-dash\|pod-o5` | the workflow itself: `<trio\|loop>-e2e-<simulator\|tandemkit\|dash\|o5>.yml`. Neither is an input there, and GitHub refuses an input a workflow does not declare |
 | `-f trio=<PR or branch>` | `-f trio=…` in Trio's workflows, `-f loop=…` in Loop's |
 | `-f pump_setup=…` | the TandemKit, DASH and O5 workflows only |
 | `-f pump_scenario=… -f pump_scenarios=… -f faketandem_ref=…` | the TandemKit workflows only |
-| `-f faketandem_ref=<pod ref>` with a pod | `-f pod_ref=…` (DASH and O5) |
+| `-f pod_ref=…` | the DASH and O5 workflows only |
 | `-f configuration=…` with faketandem | not an input of the TandemKit workflows, which build Debug |
-| `-f comment_on_run=<id> [-F comment_body=@f]`, the PR in `trio` / `submodules` | `gh workflow run e2e-comment.yml -f pr=<PR> -f run_id=<id> [-f app=loop] [-F body=@f]` |
-| `gh run list -w e2e.yml`, `…/actions/workflows/e2e.yml/dispatches` | the workflow's own file; runs from before the split stay under `e2e.yml` |
-| every other input, the artifacts (`<app>-e2e-<run id>`, `report.html`, `comment.md`), the job's steps | unchanged |
+| `gh run list -w e2e.yml`, `…/actions/workflows/e2e.yml/dispatches` | the workflow's own file |
+| every other input, the artifacts (`<app>-e2e-<run id>`, `report.html`, `comment.md`), the job's steps | the same |
 
 `./trio-test-ci` keeps its flags (`--app`, `--pump`, …) and picks the file, so a caller that goes through it needs no
-change. A workflow can be dispatched only once its file is on the default branch, so the eight cannot be tried from a
-branch before they are merged.
+change.
 
 From a laptop, `./trio-test-ci` picks the workflow from `--app` and `--pump` (Trio and the Pump Simulator by default),
 triggers it with that workflow's options as flags (`./trio-test-ci --help`), prints the

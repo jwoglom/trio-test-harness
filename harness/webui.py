@@ -4,8 +4,8 @@
     ./trio-test-harness webui --port 9000 --open
     ./trio-test-harness webui --host 0.0.0.0        # other machines too (or TH_WEBUI_HOST in harness.env)
 
-The form has the options of the e2e workflows together (.github/workflows/, one per app and pump, all calling
-e2e.yml; ./trio-test-ci picks among them), plus the target: rooted-vnc (the
+The form has the options of Combined e2e (.github/workflows/e2e.yml, whose job the workflow of each app and pump
+calls; ./trio-test-ci picks among them), plus the target: rooted-vnc (the
 jailbroken iPhone, default) or simulator. A job runs the workflow's stages here, with this Mac's harness.env, gh
 login and claude login:
 

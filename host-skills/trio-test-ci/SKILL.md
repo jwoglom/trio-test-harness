@@ -44,9 +44,11 @@ cd ~/repos/trio-test-harness
 
 Leave `--comment` off unless the user already said to post (see step 4). There is a workflow per app and pump
 (`trio-e2e-simulator.yml`, `trio-e2e-tandemkit.yml`, `trio-e2e-dash.yml`, `trio-e2e-o5.yml` and the same four for
-`loop-`; all call the shared job in `.github/workflows/e2e.yml`). `--app` and `--pump` pick it, and the other flags map
+`loop-`; all call the job in `.github/workflows/e2e.yml`). `--app` and `--pump` pick it, and the other flags map
 1:1 to that workflow's inputs: a flag of another pump (`--pump-scenario` without `--pump faketandem`, `--pod-ref`
-without a pod) is refused before anything is triggered. `./trio-test-ci --help` lists them.
+without a pod) is refused before anything is triggered. `./trio-test-ci --help` lists them. `--combined` starts
+"Combined e2e" instead (e2e.yml itself, the app and the pump as inputs): use it with `--ref <branch>` for a harness
+branch that adds or renames a workflow file, since GitHub starts only workflows whose file is on `main` already.
 
 ## 2. Follow
 

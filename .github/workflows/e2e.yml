@@ -1,24 +1,131 @@
-# The e2e job, shared by the workflows people start: trio-test-e2e on the iOS Simulator for a PR or branch of the
-# app's repo, optionally with submodule (e.g. TandemKit) PRs or branches, on the self-hosted macOS workers
-# (home-infra/macos-workers), then the sandboxed agent, the highlights review, the report and the PR comment.
+# The e2e job: trio-test-e2e on the iOS Simulator for a PR or branch of the app's repo, optionally with submodule
+# (e.g. TandemKit) PRs or branches, on the self-hosted macOS workers (home-infra/macos-workers), then the sandboxed
+# agent, the highlights review, the report and the PR comment.
 #
-# It is never started by itself. One workflow per app and pump calls it with those two fixed and offers only the
-# inputs that pump has (ci/workflows.py writes them; edit that, not the files):
-#   Trio e2e (simulator)  trio-e2e-simulator.yml     Loop e2e (simulator)  loop-e2e-simulator.yml   the app's Pump Simulator
-#   Trio e2e (TandemKit)  trio-e2e-tandemkit.yml     Loop e2e (TandemKit)  loop-e2e-tandemkit.yml   faketandem (harness/faketandem.py)
-#   Trio e2e (DASH)       trio-e2e-dash.yml          Loop e2e (DASH)       loop-e2e-dash.yml        pod, an Omnipod DASH (harness/pod.py)
-#   Trio e2e (O5)         trio-e2e-o5.yml            Loop e2e (O5)         loop-e2e-o5.yml          pod, an Omnipod 5
-#   gh workflow run trio-e2e-simulator.yml -R jwoglom/trio-test-harness -f trio=1234 -f post_comment=true
-#   gh workflow run trio-e2e-tandemkit.yml -R jwoglom/trio-test-harness -f submodules=jwoglom/TandemKit#395 \
-#     -f pump_setup=walk -f pump_scenario=recent-doses
-#   gh workflow run loop-e2e-dash.yml -R jwoglom/trio-test-harness -f pump_setup=walk
-# ./trio-test-ci picks the workflow from --app and --pump. Posting an earlier run's comment is e2e-comment.yml.
-name: e2e job (shared)
+# There are two ways in, and the job is the same either way:
+# - "Combined e2e", this workflow started by hand: every app and pump in one form, with all the parameters. It is the
+#   workflow there was before the split, under the same file name and inputs, so what started runs then still does:
+#     gh workflow run e2e.yml -R jwoglom/trio-test-harness -f submodules=jwoglom/TandemKit#395 -f post_comment=true
+#     gh workflow run e2e.yml -R jwoglom/trio-test-harness -f app=loop -f submodules=jwoglom/TandemKit#395
+#     gh workflow run e2e.yml -R jwoglom/trio-test-harness -f trio=feat/tandem-closed-beta -f pump=faketandem \
+#       -f pump_setup=walk -f pump_scenario=recent-doses
+#     gh workflow run e2e.yml -R jwoglom/trio-test-harness -f app=loop -f trio=next-dev -f pump=pod-o5 -f pump_setup=walk
+# - the workflow of one app and pump, which calls this one with those two fixed and offers only that pump's inputs
+#   (ci/workflows.py writes them; edit that, not the files):
+#     Trio e2e (simulator)  trio-e2e-simulator.yml     Loop e2e (simulator)  loop-e2e-simulator.yml   the app's Pump Simulator
+#     Trio e2e (TandemKit)  trio-e2e-tandemkit.yml     Loop e2e (TandemKit)  loop-e2e-tandemkit.yml   faketandem (harness/faketandem.py)
+#     Trio e2e (DASH)       trio-e2e-dash.yml          Loop e2e (DASH)       loop-e2e-dash.yml        pod, an Omnipod DASH (harness/pod.py)
+#     Trio e2e (O5)         trio-e2e-o5.yml            Loop e2e (O5)         loop-e2e-o5.yml          pod, an Omnipod 5
+#     gh workflow run trio-e2e-tandemkit.yml -R jwoglom/trio-test-harness -f submodules=jwoglom/TandemKit#395 \
+#       -f pump_setup=walk -f pump_scenario=recent-doses
+# ./trio-test-ci picks the app's and pump's workflow from --app and --pump, or this one with --combined. Posting an
+# earlier run's comment, once this workflow's comment_on_run, is e2e-comment.yml.
+name: Combined e2e
+# a run started here; a run that calls this job has its caller's name
+run-name: "e2e${{ inputs.app == 'loop' && ' (Loop)' || '' }}: ${{ inputs.trio || (!inputs.submodules && (inputs.app == 'loop' && 'feat/tandem-closed-beta' || 'dev')) || '' }}${{ inputs.trio && inputs.submodules && ' + ' || '' }}${{ inputs.submodules }}${{ inputs.pump && inputs.pump != 'simulator' && format(' ({0}, {1})', inputs.pump, inputs.pump_setup) || '' }}"
 
 on:
+  # The two triggers declare the same inputs under the same names: the job reads `inputs` and cannot tell them apart.
+  # tests/test_workflows.py holds them to that.
+  workflow_dispatch:
+    inputs:
+      app:
+        description: "App under test (loop: Loop built from LoopKit/LoopWorkspace)"
+        type: choice
+        options: [trio, loop]
+        default: trio
+      trio:
+        description: "PR or branch of the app's repo (PR link, owner/repo#N, a nightscout/Trio or LoopKit/LoopWorkspace PR number, or branch; blank: dev (Loop: feat/tandem-closed-beta), or the branch that has the submodule)"
+        type: string
+      submodules:
+        description: "Submodules (PR links or branches: PR link, owner/repo#N, or NAME@branch; space-separated)"
+        type: string
+      cherry_pick:
+        description: "Cherry-pick onto the app's repo, in order (its PR = its own commits, commit sha, A..B, or branch; space-separated)"
+        type: string
+      submodule_cherry_pick:
+        description: "Cherry-pick onto submodules, in order (submodule PR, NAME@sha, NAME@A..B, NAME@branch; space-separated)"
+        type: string
+      configuration:
+        description: "Build configuration"
+        type: choice
+        options: [Debug, Release]
+        default: Debug
+      skip_onboarding:
+        description: "Skip onboarding"
+        type: boolean
+        default: true
+      smoke:
+        description: "After launch, add the fake CGM and the Pump Simulator (with faketandem or a pod: the fake CGM, and pump_setup's part). Off: stop at the home screen"
+        type: boolean
+        default: true
+      pump:
+        description: "Pump to test with: simulator (the app's built-in Pump Simulator), faketandem (an emulated Tandem Mobi; Debug builds only), or pod-dash / pod-o5 (an emulated Omnipod DASH / Omnipod 5 pod; needs an OmnipodKit with ImpossiBLE support: Trio dev, LoopWorkspace next-dev)"
+        type: choice
+        options: [simulator, faketandem, pod-dash, pod-o5]
+        default: simulator
+      pump_setup:
+        description: "faketandem or a pod: preseed (the agent starts with the pump already paired: seeded for faketandem, paired through the app's setup by the smoke stage for a pod) or walk (the agent pairs it in the app)"
+        type: choice
+        options: [preseed, walk]
+        default: preseed
+      # The presets are faketandem's; keep these in step with SCENARIOS in harness/faketandem.py, which describes each.
+      pump_scenario:
+        description: "faketandem only: what the pump did in the hours before the app connects (none: no history; auto: a small model picks up to 4 from the PRs, run one after another). Each preset is described in the README's faketandem section"
+        type: choice
+        options: [none, auto, recent-doses, scheduled-basal, pump-boluses, app-doses, suspended-now, stopped-boluses, control-iq, pump-profile-differs, day-of-use, out-of-shelf-mode, pump-reset, reboot-kept-clock, clock-drifted-ahead, clock-nudged-back, clock-set-back, clock-spring-forward, clock-fall-back, clock-travel-east, clock-travel-west, clock-travel-12h-east, clock-travel-12h-west, clock-set-ahead-hours, clock-73h-ahead, clock-date-set-back, clock-jumped-back, clock-jumped-ahead]
+        default: none
+      pump_scenarios:
+        description: "faketandem only: several presets, comma-separated, tested one after another in this job, each from a new pump and a reinstalled app, with an agent pass each (overrides pump_scenario; at most 6)"
+        type: string
+      faketandem_ref:
+        description: "faketandem branch, tag or commit to build (blank: main)"
+        type: string
+      pod_ref:
+        description: "A pod only: LoopKit/pod branch or tag to build (blank: main)"
+        type: string
+      devices:
+        description: "Devices: phone (the iPhone app only), phone+watch (also the app's Watch app on a paired watch simulator), or auto (a small model decides from the app's and submodules' PRs)"
+        type: choice
+        options: [phone, phone+watch, auto]
+        default: phone
+      watch_model:
+        description: "Watch size when the watch is used (default: TH_WATCH_SIM_DEVICE, Apple Watch Series 11 (46mm))"
+        type: choice
+        options: [default, 40mm, 41mm, 42mm, 44mm, 45mm, 46mm, 49mm]
+        default: default
+      claude_model:
+        description: "Claude model for the agent (sonnet, opus, haiku, or a model ID)"
+        type: string
+        default: sonnet
+      agent_instructions:
+        description: "Extra focus for the agent"
+        type: string
+      agent_minutes:
+        description: "Agent time limit (minutes)"
+        type: number
+        default: 30
+      post_comment:
+        description: "Post PR comment"
+        type: boolean
+        default: false
+      sim_device:
+        description: "Simulator device"
+        type: string
+        default: iPhone 17
+      sim_runtime:
+        description: "Simulator runtime, e.g. iOS 26.3 (blank: newest installed)"
+        type: string
+      xcode:
+        description: "Xcode"
+        type: choice
+        options: ["26.2"]
+        default: "26.2"
+
+  # For the workflow of one app and pump: the same inputs, in the types a called workflow takes (no choice). What a
+  # caller does not offer keeps its default here. A caller's own name for the app's PR or branch (`trio`, `loop`)
+  # arrives as `trio`.
   workflow_call:
-    # A caller's inputs arrive here under the same names, except the app's own PR or branch, which is `trio` here
-    # whichever the app. What a caller does not offer keeps its default.
     inputs:
       app:
         description: "App under test: trio, or loop (Loop built from LoopKit/LoopWorkspace)"
@@ -116,6 +223,12 @@ on:
 
 permissions:
   contents: read
+
+# One run at a time of the same test, however it was started: here, or through an app's and pump's workflow, whose
+# inputs these are too (those workflows set no group of their own, so there is one level, and nothing to wait on itself).
+concurrency:
+  group: e2e-${{ inputs.app }}-${{ inputs.trio }}-${{ inputs.submodules }}-${{ inputs.pump }}-${{ inputs.pump_setup }}
+  cancel-in-progress: false
 
 jobs:
   e2e:

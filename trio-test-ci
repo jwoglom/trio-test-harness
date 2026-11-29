@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Trigger one of the Trio / Loop e2e GitHub Actions workflows and follow it from the terminal.
 
-There is a workflow per app and pump (ci/workflows.py writes them; each calls the shared job in e2e.yml), and --app
-and --pump pick it: "Trio e2e (simulator)" by default, "Loop e2e (TandemKit)" for --app loop --pump faketandem, "Trio
-e2e (DASH)" for --pump pod-dash, and so on. Only the options that workflow has are sent.
+There is a workflow per app and pump (ci/workflows.py writes them; each calls the job in e2e.yml), and --app and
+--pump pick it: "Trio e2e (simulator)" by default, "Loop e2e (TandemKit)" for --app loop --pump faketandem, "Trio e2e
+(DASH)" for --pump pod-dash, and so on. Only the options that workflow has are sent. --combined starts "Combined e2e"
+instead, e2e.yml itself, which takes the app and the pump as inputs: the workflow there was before the eight, and the
+one a harness branch can be tried with before it is merged (--ref), since GitHub starts only workflows whose file is on
+the default branch already.
 
     ./trio-test-ci -s jwoglom/TandemKit#395 --comment
     ./trio-test-ci --app loop -s jwoglom/TandemKit#395      # the same PR in Loop (LoopKit/LoopWorkspace)
@@ -35,6 +38,7 @@ from datetime import datetime, timezone
 REPO = "jwoglom/trio-test-harness"
 # --pump -> the end of its workflow's file name, <app>-e2e-<this>.yml (ci/workflows.py `workflow_file`)
 PUMP_WORKFLOWS = {"simulator": "simulator", "faketandem": "tandemkit", "pod-dash": "dash", "pod-o5": "o5"}
+COMBINED = "e2e.yml"        # "Combined e2e": every app and pump, as inputs
 TS = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z ")
 
 
@@ -94,7 +98,12 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--sim-device", metavar="NAME", help='simulator device (default "iPhone 17")')
     p.add_argument("--sim-runtime", metavar="NAME", help='e.g. "iOS 26.3" (default: newest installed)')
     p.add_argument("--xcode", metavar="VERSION", help="Xcode version (default 26.2)")
-    p.add_argument("--ref", default="main", help="git ref of the workflows to run (default: main)")
+    p.add_argument("--combined", action="store_true",
+                   help="start \"Combined e2e\" (e2e.yml, the app and the pump as inputs) instead of the app's and pump's own "
+                        "workflow. A blank branch is then the harness's default (dev; Loop: feat/tandem-closed-beta), not "
+                        "the pump's")
+    p.add_argument("--ref", default="main", help="git ref of the workflows to run (default: main). A workflow file "
+                                                 "that main does not have yet cannot be started: use --combined")
     p.add_argument("--repo", default=REPO, help=f"default: {REPO}")
     p.add_argument("--no-follow", action="store_true", help="trigger, print the URL, and exit")
     p.add_argument("--attach", type=int, metavar="RUN_ID", help="follow an existing run instead of starting one")
@@ -103,14 +112,15 @@ def parse_args(argv=None) -> argparse.Namespace:
     return p.parse_args(argv)
 
 
-def workflow_file(app: str | None, pump: str | None) -> str:
-    """The workflow for an app and a pump: trio-e2e-simulator.yml, loop-e2e-tandemkit.yml, ..."""
-    return f"{app or 'trio'}-e2e-{PUMP_WORKFLOWS[pump or 'simulator']}.yml"
+def workflow_file(app: str | None, pump: str | None, combined: bool = False) -> str:
+    """The workflow for an app and a pump: trio-e2e-simulator.yml, loop-e2e-tandemkit.yml, ...; or Combined e2e."""
+    return COMBINED if combined else f"{app or 'trio'}-e2e-{PUMP_WORKFLOWS[pump or 'simulator']}.yml"
 
 
 def workflow_fields(a: argparse.Namespace) -> dict[str, str]:
     """Only what was given; the workflow's own defaults stay the source of truth. The app and the pump are the
-    workflow itself, and an option the pump's workflow does not have is an error here, not one from GitHub."""
+    workflow itself, and an option the pump's workflow does not have is an error here, not one from GitHub. With
+    --combined they are inputs, and the app's own PR or branch is `trio` whichever the app."""
     app, pump = a.app or "trio", a.pump or "simulator"
     pod, tandem = pump.startswith("pod-"), pump == "faketandem"
 
@@ -124,16 +134,23 @@ def workflow_fields(a: argparse.Namespace) -> dict[str, str]:
     only("--pod-ref", a.pod_ref, pod, "--pump pod-dash or pod-o5")
     if tandem and a.configuration == "Release":
         sys.exit("trio-test-ci: --pump faketandem builds Debug only (TandemKit's virtual pump is not in a Release build)")
+    combined = getattr(a, "combined", False)
     f: dict[str, str] = {}
+    if combined:
+        if a.app:
+            f["app"] = a.app
+        if a.pump:
+            f["pump"] = a.pump
     if a.trio:
-        f[app] = a.trio         # the input for the app's own PR or branch is named after the app: trio, loop
+        # the input for the app's own PR or branch is named after the app (trio, loop); `trio` in Combined e2e
+        f["trio" if combined else app] = a.trio
     if a.submodule:
         f["submodules"] = " ".join(a.submodule)
     if a.cherry_pick:
         f["cherry_pick"] = " ".join(a.cherry_pick)
     if a.submodule_cherry_pick:
         f["submodule_cherry_pick"] = " ".join(a.submodule_cherry_pick)
-    if a.configuration and not tandem:
+    if a.configuration and (combined or not tandem):
         f["configuration"] = a.configuration
     if a.walk_onboarding:
         f["skip_onboarding"] = "false"
@@ -172,7 +189,7 @@ def workflow_fields(a: argparse.Namespace) -> dict[str, str]:
 
 def trigger(a: argparse.Namespace) -> int:
     fields = workflow_fields(a)
-    workflow = workflow_file(a.app, a.pump)
+    workflow = workflow_file(a.app, a.pump, a.combined)
     started = datetime.now(timezone.utc)
     args = ["workflow", "run", workflow, "-R", a.repo, "--ref", a.ref]
     for k, v in fields.items():

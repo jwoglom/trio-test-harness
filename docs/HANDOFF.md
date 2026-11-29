@@ -338,33 +338,40 @@ script, and OmnipodKit at the commit Trio dev pins (loopandlearn/OmnipodKit 6fdf
   PumpManagerState and pod's state file to match: keys, sequence numbers, the pod's progress); g7sim as the CGM
   beside the pod (needs g7sim's `impossible-mux` on the socket); pump history scenarios (pod replays none).
 
-## CI: one workflow per app and pump (2026-11-29): not yet run on GitHub
-The one `workflow_dispatch` workflow with an `app` and a `pump` input became eight, each with only its pump's inputs
-(README "CI"): Trio / Loop e2e (simulator | TandemKit | DASH | O5), `<app>-e2e-<simulator|tandemkit|dash|o5>.yml`,
-written by `ci/workflows.py`. The job itself stayed in `.github/workflows/e2e.yml`, now a reusable workflow
-(`workflow_call`) that the eight call with `app` and `pump` fixed; its steps are unchanged but for `pod_ref`, an input of
-its own now. `comment_on_run` / `comment_body` left for `e2e-comment.yml` (`pr`, `run_id`, `app`, `body`): the same
-job as before, which runs 40267059203 and 40289321649 (above) exercised under its old inputs. `trio-test-ci` picks the
-workflow from `--app` and `--pump` and sends only that workflow's inputs.
+## CI: one workflow per app and pump, and Combined e2e (2026-11-29): not yet run on GitHub
+The one `workflow_dispatch` workflow with an `app` and a `pump` input gained eight beside it, each with only its
+pump's inputs (README "CI"): Trio / Loop e2e (simulator | TandemKit | DASH | O5),
+`<app>-e2e-<simulator|tandemkit|dash|o5>.yml`, written by `ci/workflows.py`. The job stayed in
+`.github/workflows/e2e.yml`, which now has two triggers declaring the same inputs: `workflow_call`, for the eight,
+which call it with `app` and `pump` fixed, and `workflow_dispatch`, as before, under the name **Combined e2e**: every
+app and pump with all the parameters. The job's steps are unchanged but for `pod_ref`, an input of its own.
+`comment_on_run` / `comment_body` left for `e2e-comment.yml` (`pr`, `run_id`, `app`, `body`): the same job as before,
+which runs 40267059203 and 40289321649 (above) exercised under its old inputs. `trio-test-ci` picks the app's and
+pump's workflow from `--app` and `--pump` and sends only that workflow's inputs; `--combined` starts e2e.yml with the
+app and the pump as inputs.
 - Checked here: `tests/test_workflows.py` (the eight files are what the script writes; each offers only its pump's
-  inputs; every `with:` key is an input of the shared job, in the type it declares; `trio-test-ci`'s fields are
-  inputs of the workflow it picks) and a PyYAML parse of every file. No actionlint here, and nothing was dispatched.
-- **To verify on GitHub, in this order,** once the files are on the default branch (GitHub dispatches only workflows
-  that are there, so the eight cannot be tried from this branch first; `--ref <branch>` works for later changes to
-  them): dispatch "Trio e2e (simulator)" (`./trio-test-ci <PR>`): that a caller's inputs reach the called job
-  (booleans as booleans; `agent_minutes`, a number in the caller, as the string the job declares, through
-  `format()`), that `secrets: inherit` gives the job its four secrets, and that the self-hosted runner takes a called
-  job as it took the old one. Then one TandemKit run with `pump_scenario`, and `e2e-comment.yml` on an earlier run.
-  Merging also ends the old way of starting a run at once: update what still uses it first (README "CI" has the
-  old-to-new table). In this repo that was only `trio-test-ci`; other repos' tooling was not looked at.
-- Changes to expect: runs show their job as "e2e / e2e"; the old workflow's run history stays under `e2e.yml`, now
-  listed as "e2e job (shared)"; `gh workflow run e2e.yml ...` no longer works (it has no `workflow_dispatch`), and
-  neither do the `app`, `pump`, `comment_on_run` and `comment_body` fields. A blank PR-or-branch input is the branch
-  for the pump where the app's base branch is not it (`REF_DEFAULTS` in `ci/workflows.py`): `feat/tandem` in Trio e2e
-  (TandemKit), `feat/tandem-next-dev` in Loop e2e (TandemKit) (both read on 2026-11-29: each has the TandemKit
-  submodule), and `next-dev` in Loop e2e (DASH / O5), since Loop's base branch pins an OmnipodKit that mocks the pod.
-  These are the workflows' defaults only: a local `trio-test-e2e --app loop` still starts from `TH_LOOP_BASE_BRANCH`
-  (`feat/tandem-closed-beta`), and a local Trio run from `dev`.
+  inputs; every `with:` key is an input of the job, in the type it declares; e2e.yml's two triggers declare the same
+  inputs with the same defaults; `trio-test-ci`'s fields are inputs of the workflow it picks) and a PyYAML parse of
+  every file. No actionlint here, and nothing was dispatched.
+- **To verify on GitHub, in this order.** Before the merge, Combined e2e from the branch, which works because e2e.yml
+  is on the default branch already: `./trio-test-ci <PR> --combined --ref <branch>`. That runs this branch's job as
+  the old workflow ran it, with nothing of the calling in the way, so it shows the job itself is intact; with `--pump
+  pod-dash` it is also the first CI run of a pod. After the merge (GitHub starts only workflows whose file is on the
+  default branch, so the eight cannot be tried sooner), "Trio e2e (simulator)" (`./trio-test-ci <PR>`): that a
+  caller's inputs reach the called job (booleans as booleans; `agent_minutes`, a number in the caller, as the string
+  the job declares for a caller, through `format()`), that `secrets: inherit` gives the job its four secrets, that the
+  self-hosted runner takes a called job, and that the job's `concurrency` group, the only one (the eight set none),
+  queues a second identical run. Then one TandemKit run with `pump_scenario`, and `e2e-comment.yml` on an earlier run.
+- What changes for whoever starts runs: nothing for a caller of e2e.yml (same file, same inputs, plus `pod_ref`;
+  it is listed as "Combined e2e" now), except that `comment_on_run` and `comment_body` are no longer inputs there.
+  Runs started through one of the eight show their job as "e2e / e2e". A blank PR-or-branch input in one of the eight
+  is the branch for the pump where the app's base branch is not it (`REF_DEFAULTS` in `ci/workflows.py`):
+  `feat/tandem` in Trio e2e (TandemKit), `feat/tandem-next-dev` in Loop e2e (TandemKit) (both read on 2026-11-29:
+  each has the TandemKit submodule), and `next-dev` in Loop e2e (DASH / O5), since Loop's base branch pins an
+  OmnipodKit that mocks the pod. Combined e2e, like a local `trio-test-e2e`, has none of these: blank there is the
+  harness's base branch (`dev`; Loop: `TH_LOOP_BASE_BRANCH`, `feat/tandem-closed-beta`).
+- Other repos' tooling that starts these runs was not looked at (no access to it from the session that made the
+  split). With Combined e2e kept, it goes on working unless it uses `comment_on_run`.
 
 ## Still unverified
 - `th versionmock` / `th test version-check` (`harness/versionmock.py`, `harness/shims/THVersionMock.m`, 2026-11-23,
