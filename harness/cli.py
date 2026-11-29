@@ -90,16 +90,18 @@ def cmd_doctor(args):
         item(t, which(t), which(t) or "")
     cp = run(["gh", "auth", "status"], check=False, quiet=True); item("gh auth", cp.returncode == 0)
     from . import build as B
+    a = _app()
     try:
         proto = B.git_protocol()
-        # TandemKit is a submodule of the apps under test, so listing it checks that GitHub is reachable
-        # through the configured transport (over SSH that needs a working key even for a public repo)
-        url = "https://github.com/jwoglom/TandemKit.git"
-        cp = run(["git", "ls-remote", url, "HEAD"], check=False, quiet=True, env=B.git_env(), timeout=30)
+        # builds always clone the app under test, so listing it checks that GitHub is reachable through the
+        # configured transport (over SSH that needs a working key even for a public repo)
+        cp = run(["git", "ls-remote", B._gh_repo_url(a.default_repo), "HEAD"], check=False, quiet=True,
+                 env=B.git_env(), timeout=30)
         hint = {"ssh": "no usable SSH key: ssh-add it, or TH_GIT_PROTOCOL=https",
                 "https": "cannot reach github.com over HTTPS: check the network (private repos also need gh auth login)",
                 "token": "TH_GIT_TOKEN cannot reach it"}[proto]
-        item(f"GitHub git access ({proto})", cp.returncode == 0, "TandemKit reachable" if cp.returncode == 0 else hint)
+        item(f"GitHub git access ({proto})", cp.returncode == 0,
+             f"{a.default_repo} reachable" if cp.returncode == 0 else f"{a.default_repo}: {hint}")
     except HarnessError as e:
         item("GitHub git access", False, str(e))
     try:
@@ -107,7 +109,6 @@ def cmd_doctor(args):
         item("python deps", True)
     except ImportError as e:
         item("python deps", False, str(e))
-    a = _app()
     item(f"{a.repo_key} checkout ({a.name})", True, str(a.checkout)
          + ("" if (a.checkout / a.workspace).exists() else " (cloned on first build)"))
     item("harness.env", ENV_FILE.exists(), str(ENV_FILE) if ENV_FILE.exists() else "cp harness.env.example harness.env")
