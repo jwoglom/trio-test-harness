@@ -397,7 +397,7 @@ Mode, and the phone unlocked while installing. Install only — driving the phon
 
 ## CLI overview (`./trio-test-harness --help`; `th` = short alias in `bin/`)
 `doctor` · `build` · `install` · `launch` · `sim {list,runtimes,install-runtime,boot,shutdown,erase,container,defaults,openurl}` ·
-`device {list,vnc-check,serve-ipa,wake,ssh,diag,vnc-restart,kill,apps}` · `faketandem {start,stop,seed,status,pairing,history,scenario,api,fault,clock,set,suspend,resume,alert,alarm,malfunction,reminder,cgmalert,cartridge,bolus,tempbasal,log,transport}` · `pod {start,stop,new,status,log,api,command,reservoir,age,alerts,fault,crash,ignore,hangup,fail-connects,library,o5data}` · `faceid {enroll,match,nomatch}` · `daemon {start,stop,status,restart}` · `wda {build,start,stop,status}` · `watch {pair,status,agent}` · `shot` · `tap` · `swipe` · `drag` · `scroll` · `type` · `key [--count N]` · `home` · `crown` · `tap-text` · `find` ·
+`device {list,vnc-check,serve-ipa,wake,ssh,diag,vnc-restart,kill,apps}` · `faketandem {start,stop,seed,status,pairing,history,scenario,api,fault,clock,set,suspend,resume,alert,alarm,malfunction,reminder,cgmalert,cartridge,bolus,tempbasal,log,transport}` · `pod {start,stop,new,status,log,api,command,reservoir,age,alerts,fault,crash,ignore,hangup,fail-connects,library,o5data}` · `faceid {enroll,match,nomatch}` · `job run` · `daemon {start,stop,status,restart}` · `wda {build,start,stop,status}` · `watch {pair,status,agent}` · `shot` · `tap` · `swipe` · `drag` · `scroll` · `type` · `key [--count N]` · `home` · `crown` · `tap-text` · `find` ·
 `tree` · `wait-text` · `ocr` · `logs [trio|tandem|watch|all] [--count]` · `db {stores,tables,schema,query,exec}` · `oslog` · `crashes` · `files {ls,cat}` · `perf` · `run {new,current,use,note,finish,list,steps}` · `report {html,pr,markdown}` ·
 `flow {onboarding-walk,add-cgm-sim,add-pump-sim,add-pod,back-home,dismiss,at-home,tandem-feature-flags,tandem-feature-flag}` · `test {smoke,version-check}` ·
 `versionmock {set,check,log,show,reset,clear,build}`
@@ -637,6 +637,34 @@ screenshots are attached inline); ticking "Post the PR comment when done" does i
   `claude -p … --cloud <session>` queues the findings there.
 
 State: `runs/.webui/<job>/continue-<n>/` (`meta.json`, `terminal.log`, `system-prompt.md` or `prompt.md`).
+
+### The same job without the page (`th job run`)
+`./trio-test-harness job run` runs one web UI job from the command line and waits for it, for a program that starts
+runs on this Mac (osaid-review's local runs) or a person who wants the whole job without the page:
+
+```
+./trio-test-harness job run -f submodules=jwoglom/TandemKit#395 -f pump=faketandem -f pump_setup=walk
+./trio-test-harness job run -f app=loop -f trio=next-dev -f pump=pod-dash --output /tmp/th-out
+./trio-test-harness job run -f trio=1234 --target rooted-vnc
+```
+
+- **Inputs** are `-f NAME=VALUE`, named as Combined e2e's (`e2e.yml`; `INPUTS` in `harness/jobrun.py`). A name the job
+  does not declare is refused, as GitHub refuses one, so `-f loop=…` (the Loop workflows' own name) is `-f trio=…` here.
+  Booleans are `true`/`false`, `pump_scenario=none` and `watch_model=default` mean blank, and `-f xcode=26.2` means
+  `/Applications/Xcode_26.2.app`, as in the workflow. The rules are the web UI's (`Manager.validate`, `ci/inputs.py`).
+- **`--target`**: `simulator` (the default, as in CI; `TH_TARGET` is not read) or `rooted-vnc`.
+- **The job** is an ordinary web UI job in `runs/.webui/<job>/`: it waits for the device as one does, the web UI lists it
+  (after the web UI next starts) and can Continue it, and a web UI started meanwhile leaves it alone while it runs.
+  Nothing goes to GitHub unless `-f post_comment=true`.
+- **Ending**: it prints `job: <dir>` first and `run: <dir>` at the end, and exits 0 only when the job passed. SIGTERM or
+  SIGINT (to it, or to its process group) cancels the job, as the web UI's Cancel does.
+- **`--output DIR`** gets, while the job runs, `steps.json`: `{"steps": [{"name", "status", "conclusion"}]}`, the job's
+  stages named as the CI job's steps (with trio-test-e2e's own stages, checkout, build and so on, after its step;
+  `status` queued, in_progress or completed; `conclusion` success, failure, skipped, cancelled or null). At the end, as
+  far as the run got, what the CI job uploads, in the same shapes and as real copies: `<app>-e2e-<digits>/` (the run
+  directory, hidden files left out as upload-artifact does; the digits are the job id's), `report.html` and
+  `comment.md` (written as CI's "Comment markdown" step does, with no screenshot upload). Each top-level file is one
+  artifact holding that file, and each directory one holding its files.
 
 Only Trio's simulator CGM/pump and made-up values are used. Reports must not contain real health data, device identifiers,
 Apple IDs or tokens. Nothing here is medical advice; Trio builds produced by the harness are for testing only.

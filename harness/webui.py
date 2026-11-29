@@ -232,11 +232,29 @@ def _job_env(inp: dict) -> dict:
 
 
 def _server_alive(pid) -> bool:
-    """Is `pid` another running `trio-test-harness webui`?"""
+    """Is `pid` another running `trio-test-harness webui`, or the `trio-test-harness job run` whose job it is
+    (harness/jobrun.py records its own pid as the job's server)?"""
     if not isinstance(pid, int) or pid == os.getpid():
         return False
     cp = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True)
-    return "webui" in cp.stdout
+    return "webui" in cp.stdout or re.search(r"\bjob run\b", cp.stdout) is not None
+
+
+def create_job(form: dict) -> Job:
+    """A new queued job record under runs/.webui/<id>/ from a form (the web UI's, or `job run`'s -f inputs): validated
+    by `Manager.validate`, mapped onto trio-test-e2e flags by ci/inputs.py. Raises ValueError for a bad form."""
+    inp = Manager.validate(form)
+    e2e_args, pr = _ci("inputs").plan(inp["trio"], inp["submodules"], inp["cherry_pick"], inp["submodule_cherry_pick"],
+                                      inp["app"])
+    jid = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    while (JOBS_DIR / jid).exists():
+        jid += "x"
+    (JOBS_DIR / jid).mkdir(parents=True)
+    job = Job(JOBS_DIR / jid, {"created": _now(), "status": "queued", "inputs": inp, "e2e_args": e2e_args,
+                               "pr": pr, "stages": {}, "comment": None, "server_pid": os.getpid()})
+    job.save()
+    job.log_path.touch()
+    return job
 
 
 
@@ -267,19 +285,9 @@ class Manager:
     # --- submission ---
 
     def submit(self, form: dict) -> Job:
-        inp = self.validate(form)
-        e2e_args, pr = _ci("inputs").plan(inp["trio"], inp["submodules"], inp["cherry_pick"], inp["submodule_cherry_pick"],
-                                          inp["app"])
-        jid = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-        while (JOBS_DIR / jid).exists():
-            jid += "x"
-        (JOBS_DIR / jid).mkdir(parents=True)
-        job = Job(JOBS_DIR / jid, {"created": _now(), "status": "queued", "inputs": inp, "e2e_args": e2e_args,
-                                   "pr": pr, "stages": {}, "comment": None, "server_pid": os.getpid()})
-        job.save()
-        job.log_path.touch()
-        self.jobs[jid] = job
-        self.queue.put(jid)
+        job = create_job(form)
+        self.jobs[job.id] = job
+        self.queue.put(job.id)
         return job
 
     @staticmethod

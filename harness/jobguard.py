@@ -2,8 +2,8 @@
 
 A harness job (the CI workflow, a web UI job) ends with a sandboxed `claude -p` agent that may run the harness CLI.
 The entry points that start a job are refused under that agent, so a job can never start jobs without end:
-`trio-test-e2e` (harness.pipeline), `trio-test-harness webui` and `trio-test-ci` (which checks the same variable
-itself; it is standalone). The sandbox (ci/claude-sandbox.py: no network, the harness CLI only) blocks these too;
+`trio-test-e2e` (harness.pipeline), `trio-test-harness webui`, `trio-test-harness job run` (harness/jobrun.py) and
+`trio-test-ci` (which checks the same variable itself; it is standalone). The sandbox (ci/claude-sandbox.py: no network, the harness CLI only) blocks these too;
 this check does not depend on it.
 
 The job sets TH_JOB_AGENT=1 for its agent and its highlights review; Claude Code passes it to every command they run.
