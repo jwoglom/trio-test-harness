@@ -513,7 +513,13 @@ the app and the pump fixed. `ci/workflows.py` writes the eight files; change an 
 (`tests/test_workflows.py` fails when the files and the script disagree). The TandemKit workflows add `pump_setup`,
 `pump_scenario`, `pump_scenarios` and `faketandem_ref` and always build Debug; the DASH and O5 ones add `pump_setup`
 and `pod_ref`; the simulator ones have neither. The app's own PR or branch is the input `trio` in Trio's workflows and
-`loop` in Loop's (blank: `feat/tandem-closed-beta`, or `next-dev` for a pod, the branch whose OmnipodKit talks to one).
+`loop` in Loop's. Left blank it is the branch for the pump (`REF_DEFAULTS` in `ci/workflows.py`):
+
+| blank means | simulator | TandemKit | DASH, O5 |
+|---|---|---|---|
+| Trio | `dev`, or the branch that has the submodule PR's submodule | `feat/tandem` | `dev`, or the branch that has the submodule PR's submodule |
+| Loop | `feat/tandem-closed-beta`, or the branch that has the submodule PR's submodule | `feat/tandem-next-dev` | `next-dev`, whose OmnipodKit talks to a pod |
+
 A ninth workflow, `e2e-comment.yml`, posts an earlier run's comment (see "PR reporting").
 
 From a laptop, `./trio-test-ci` picks the workflow from `--app` and `--pump` (Trio and the Pump Simulator by default),

@@ -52,9 +52,10 @@ def parse_args(argv=None) -> argparse.Namespace:
         formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n\n", 1)[1])
     p.add_argument("trio", nargs="?", default="",
                    help="PR or branch of the app's repo: PR link, owner/repo#N, a nightscout/Trio (or with --app loop, "
-                        "LoopKit/LoopWorkspace) PR number, or branch (blank: the workflow's own default: dev for Trio, "
-                        "feat/tandem-closed-beta for Loop, next-dev for Loop with a pod; or the branch that has the "
-                        "submodule)")
+                        "LoopKit/LoopWorkspace) PR number, or branch (blank: the workflow's own default. Trio: dev, "
+                        "feat/tandem with --pump faketandem. Loop: feat/tandem-closed-beta, feat/tandem-next-dev with "
+                        "--pump faketandem, next-dev with a pod. Where the default is the app's base branch, a "
+                        "submodule PR picks the branch that has that submodule)")
     p.add_argument("--app", choices=["trio", "loop"], help="the app under test (default trio); with --pump, picks the "
                                                            "workflow")
     p.add_argument("-s", "--submodule", action="append", default=[], metavar="REF",

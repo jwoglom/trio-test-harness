@@ -32,7 +32,7 @@ cd ~/repos/trio-test-harness
 |---|---|
 | the paired Apple Watch too | `--devices phone+watch` (`auto` lets a small model decide); `--watch-model 40mm` … `49mm` |
 | Pump Simulator + simulated CGM | default (`--no-smoke` stops at the home screen) |
-| Tandem against faketandem | `--pump faketandem [--pump-setup walk] [--pump-scenario recent-doses]`: the "… e2e (TandemKit)" workflow (trio-fake-devices skill) |
+| Tandem against faketandem | `--pump faketandem [--pump-setup walk] [--pump-scenario recent-doses]`: the "… e2e (TandemKit)" workflow, on Trio `feat/tandem` or LoopWorkspace `feat/tandem-next-dev` unless a branch is given (trio-fake-devices skill) |
 | Omnipod against the pod emulator | `--pump pod-dash` or `--pump pod-o5` `[--pump-setup walk] [--pod-ref REF]`: the "… e2e (DASH)" / "… e2e (O5)" workflow (Trio dev; `--app loop` runs LoopWorkspace `next-dev` unless a branch is given; trio-fake-devices skill) |
 | several pump scenarios | `--pump-scenario pump-reset,clock-fall-back` (one agent pass each; `--agent-minutes` is per scenario), or `auto` |
 | Loop instead of Trio | `--app loop` |

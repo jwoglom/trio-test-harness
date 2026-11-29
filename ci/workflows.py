@@ -37,10 +37,23 @@ PUMPS = {
                  "what": "OmnipodKit against pod, an emulated Omnipod DASH pod (harness/pod.py)"},
     "pod-o5": {"title": "O5", "slug": "o5", "what": "OmnipodKit against pod, an emulated Omnipod 5 pod (harness/pod.py)"},
 }
-# What a blank PR-or-branch input means where the app's base branch cannot work with the pump: Loop's base branch pins
-# an OmnipodKit that mocks the pod in the Simulator, and next-dev one that talks to it (pod.check_source refuses the
-# first). The form shows it as the input's default, and a cleared field still means it.
-REF_DEFAULTS = {("loop", "pod-dash"): "next-dev", ("loop", "pod-o5"): "next-dev"}
+# What a blank PR-or-branch input means where the app's base branch is not the one for the pump, with why. The form
+# shows it as the input's default, and a cleared field still means it.
+#   TandemKit: the app's branch that carries the TandemKit submodule (Trio dev has none).
+#   A pod on Loop: Loop's base branch pins an OmnipodKit that mocks the pod in the Simulator, and next-dev one that
+#   talks to it (pod.check_source refuses the first).
+REF_DEFAULTS = {
+    ("trio", "faketandem"): ("feat/tandem", "the Trio branch with TandemKit"),
+    ("loop", "faketandem"): ("feat/tandem-next-dev", "the LoopWorkspace branch with TandemKit on next-dev"),
+    ("loop", "pod-dash"): ("next-dev", "which pins an OmnipodKit that talks to the pod; feat/tandem-closed-beta, the "
+                                       "harness's own default for Loop, does not"),
+    ("loop", "pod-o5"): ("next-dev", "which pins an OmnipodKit that talks to the pod; feat/tandem-closed-beta, the "
+                                     "harness's own default for Loop, does not"),
+}
+
+
+def ref_default(app: str, pump: str) -> str | None:
+    return REF_DEFAULTS.get((app, pump), (None, ""))[0]
 
 
 def workflow_file(app: str, pump: str) -> str:
@@ -62,13 +75,9 @@ def inputs(app: str, pump: str) -> list[tuple[str, dict]]:
     a = APPS[app]
     pod, tandem = pump.startswith("pod-"), pump == "faketandem"
     cgm = "CGM Simulator" if app == "loop" else "Glucose Simulator"
-    default = REF_DEFAULTS.get((app, pump))
-    if tandem and app == "trio":
-        blank = ("blank: the branch that pins the submodule PR's TandemKit; without a submodule PR, name a branch that "
-                 "has TandemKit, e.g. feat/tandem-closed-beta")
-    elif default:
-        blank = (f"blank: {default}, which pins an OmnipodKit that talks to the pod; {a['base']}, the harness's own "
-                 "default for Loop, does not")
+    default = ref_default(app, pump)
+    if default:
+        blank = f"blank: {default}, {REF_DEFAULTS[(app, pump)][1]}"
     else:
         blank = f"blank: {a['base']}, or the branch that has the submodule"
     out: list[tuple[str, dict]] = [
@@ -151,7 +160,7 @@ def render(app: str, pump: str) -> str:
     fields = inputs(app, pump)
     ref = a["ref"]
     setup = "${{ format(' ({0})', inputs.pump_setup) }}" if emulated else ""
-    if (fallback := REF_DEFAULTS.get((app, pump))):
+    if (fallback := ref_default(app, pump)):
         # the branch is always part of the run: a cleared field means the workflow's default
         source = f"${{{{ inputs.{ref} || '{fallback}' }}}}${{{{ inputs.submodules && ' + ' || '' }}}}"
     else:
@@ -201,7 +210,7 @@ def render(app: str, pump: str) -> str:
     for name, spec in fields:
         if name == ref:
             # the shared job's name for the app's own PR or branch; a cleared field means the workflow's default
-            fallback = REF_DEFAULTS.get((app, pump))
+            fallback = ref_default(app, pump)
             lines.append(f"      trio: ${{{{ inputs.{name}{f" || '{fallback}'" if fallback else ''} }}}}")
         elif spec["type"] == "number":
             # the shared job takes agent_minutes as a string: a called workflow takes only the type it declares

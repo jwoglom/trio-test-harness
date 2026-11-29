@@ -85,13 +85,21 @@ class Inputs(unittest.TestCase):
             options = inputs_of(text_of(app, "faketandem"))["pump_scenario"]["options"]
             self.assertEqual([o.strip('"') for o in options.strip("[]").split(", ")], ["none", "auto", *SCENARIOS])
 
-    def test_a_loop_pod_run_defaults_to_the_branch_that_can_talk_to_a_pod(self):
-        for pump in ("pod-dash", "pod-o5"):
-            text = text_of("loop", pump)
-            self.assertEqual(inputs_of(text)["loop"]["default"], '"next-dev"')
-            self.assertEqual(with_of(text)["trio"], "${{ inputs.loop || 'next-dev' }}")
-            self.assertNotIn("default", inputs_of(text_of("trio", pump))["trio"])
-        self.assertNotIn("default", inputs_of(text_of("loop", "simulator"))["loop"])
+    def test_a_blank_branch_is_the_one_for_the_pump(self):
+        # TandemKit: the app's branch that has it. A pod on Loop: the branch whose OmnipodKit talks to one.
+        want = {("trio", "faketandem"): "feat/tandem", ("loop", "faketandem"): "feat/tandem-next-dev",
+                ("loop", "pod-dash"): "next-dev", ("loop", "pod-o5"): "next-dev"}
+        for (app, pump) in NAMES:
+            text = text_of(app, pump)
+            branch = want.get((app, pump))
+            if branch:
+                self.assertEqual(inputs_of(text)[app]["default"], f'"{branch}"', (app, pump))
+                # a cleared field still means it, and the run's name says so
+                self.assertEqual(with_of(text)["trio"], f"${{{{ inputs.{app} || '{branch}' }}}}", (app, pump))
+                self.assertIn(f"${{{{ inputs.{app} || '{branch}' }}}}", text.split("run-name:", 1)[1].split("\n", 1)[0])
+            else:
+                self.assertNotIn("default", inputs_of(text)[app], (app, pump))
+                self.assertEqual(with_of(text)["trio"], f"${{{{ inputs.{app} }}}}", (app, pump))
 
 
 class SharedJob(unittest.TestCase):

@@ -4,14 +4,15 @@
 #   gh workflow run loop-e2e-tandemkit.yml -R jwoglom/trio-test-harness -f loop=<PR or branch> -f post_comment=true
 #   ./trio-test-ci <PR or branch> --app loop --pump faketandem
 name: Loop e2e (TandemKit)
-run-name: "Loop TandemKit: ${{ inputs.loop || (!inputs.submodules && 'feat/tandem-closed-beta') || '' }}${{ inputs.loop && inputs.submodules && ' + ' || '' }}${{ inputs.submodules }}${{ format(' ({0})', inputs.pump_setup) }}"
+run-name: "Loop TandemKit: ${{ inputs.loop || 'feat/tandem-next-dev' }}${{ inputs.submodules && ' + ' || '' }}${{ inputs.submodules }}${{ format(' ({0})', inputs.pump_setup) }}"
 
 on:
   workflow_dispatch:
     inputs:
       loop:
-        description: "PR or branch of LoopKit/LoopWorkspace (PR link, owner/repo#N, a PR number, or a branch; blank: feat/tandem-closed-beta, or the branch that has the submodule)"
+        description: "PR or branch of LoopKit/LoopWorkspace (PR link, owner/repo#N, a PR number, or a branch; blank: feat/tandem-next-dev, the LoopWorkspace branch with TandemKit on next-dev)"
         type: string
+        default: "feat/tandem-next-dev"
       submodules:
         description: "Submodules (PR links or branches: PR link, owner/repo#N, or NAME@branch; space-separated)"
         type: string
@@ -97,7 +98,7 @@ jobs:
     with:
       app: loop
       pump: faketandem
-      trio: ${{ inputs.loop }}
+      trio: ${{ inputs.loop || 'feat/tandem-next-dev' }}
       submodules: ${{ inputs.submodules }}
       cherry_pick: ${{ inputs.cherry_pick }}
       submodule_cherry_pick: ${{ inputs.submodule_cherry_pick }}

@@ -356,9 +356,12 @@ workflow from `--app` and `--pump` and sends only that workflow's inputs.
   `pump_scenario`, and `e2e-comment.yml` on an earlier run.
 - Changes to expect: runs show their job as "e2e / e2e"; the old workflow's run history stays under `e2e.yml`, now
   listed as "e2e job (shared)"; `gh workflow run e2e.yml ...` no longer works (it has no `workflow_dispatch`), and
-  neither do the `app`, `pump`, `comment_on_run` and `comment_body` fields. A blank `loop` in the Loop DASH / O5
-  workflows means `next-dev`, not Loop's base branch, whose OmnipodKit mocks the pod. The Trio TandemKit workflow keeps
-  the old blank (`dev`, or the branch that pins a submodule PR's TandemKit): without a TandemKit PR, name a branch.
+  neither do the `app`, `pump`, `comment_on_run` and `comment_body` fields. A blank PR-or-branch input is the branch
+  for the pump where the app's base branch is not it (`REF_DEFAULTS` in `ci/workflows.py`): `feat/tandem` in Trio e2e
+  (TandemKit), `feat/tandem-next-dev` in Loop e2e (TandemKit) (both read on 2026-11-29: each has the TandemKit
+  submodule), and `next-dev` in Loop e2e (DASH / O5), since Loop's base branch pins an OmnipodKit that mocks the pod.
+  These are the workflows' defaults only: a local `trio-test-e2e --app loop` still starts from `TH_LOOP_BASE_BRANCH`
+  (`feat/tandem-closed-beta`), and a local Trio run from `dev`.
 
 ## Still unverified
 - `th versionmock` / `th test version-check` (`harness/versionmock.py`, `harness/shims/THVersionMock.m`, 2026-11-23,

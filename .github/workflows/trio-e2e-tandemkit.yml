@@ -4,14 +4,15 @@
 #   gh workflow run trio-e2e-tandemkit.yml -R jwoglom/trio-test-harness -f trio=<PR or branch> -f post_comment=true
 #   ./trio-test-ci <PR or branch> --pump faketandem
 name: Trio e2e (TandemKit)
-run-name: "Trio TandemKit: ${{ inputs.trio || (!inputs.submodules && 'dev') || '' }}${{ inputs.trio && inputs.submodules && ' + ' || '' }}${{ inputs.submodules }}${{ format(' ({0})', inputs.pump_setup) }}"
+run-name: "Trio TandemKit: ${{ inputs.trio || 'feat/tandem' }}${{ inputs.submodules && ' + ' || '' }}${{ inputs.submodules }}${{ format(' ({0})', inputs.pump_setup) }}"
 
 on:
   workflow_dispatch:
     inputs:
       trio:
-        description: "PR or branch of nightscout/Trio (PR link, owner/repo#N, a PR number, or a branch; blank: the branch that pins the submodule PR's TandemKit; without a submodule PR, name a branch that has TandemKit, e.g. feat/tandem-closed-beta)"
+        description: "PR or branch of nightscout/Trio (PR link, owner/repo#N, a PR number, or a branch; blank: feat/tandem, the Trio branch with TandemKit)"
         type: string
+        default: "feat/tandem"
       submodules:
         description: "Submodules (PR links or branches: PR link, owner/repo#N, or NAME@branch; space-separated)"
         type: string
@@ -97,7 +98,7 @@ jobs:
     with:
       app: trio
       pump: faketandem
-      trio: ${{ inputs.trio }}
+      trio: ${{ inputs.trio || 'feat/tandem' }}
       submodules: ${{ inputs.submodules }}
       cherry_pick: ${{ inputs.cherry_pick }}
       submodule_cherry_pick: ${{ inputs.submodule_cherry_pick }}
