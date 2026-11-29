@@ -201,8 +201,11 @@ def cmd_build(args):
     # without it the --trollstore fake-sign + .ipa step was silently skipped for `th --target rooted-vnc build`).
     # --xcode is always a team-signed device build, whatever the target.
     build_target = "sim" if target == "sim" and not args.xcode else "device"
+    if args.o5_data:
+        from . import pod as P
+        P.check_source(src, _app().name)
     bi = B.build(src, build_target, configuration=args.configuration, clean=args.clean, git_info=info,
-                 trollstore=not args.xcode and (args.trollstore or target == "rooted-vnc"))
+                 trollstore=not args.xcode and (args.trollstore or target == "rooted-vnc"), o5_data=args.o5_data)
     print(json.dumps(bi.__dict__, indent=2))
     return 0
 
@@ -395,6 +398,11 @@ def cmd_faketandem(args):
         print(FTC.format_value(FTC.get_field(result, args.field)) if args.field else json.dumps(result, indent=2))
         return 0
     return FTC.run(FT, args)
+
+
+def cmd_pod(args):
+    from . import podcli
+    return podcli.run(args, run_of=_run)
 
 
 def _kv_pairs(items: list[str] | None, what: str) -> dict:
@@ -1350,6 +1358,13 @@ def cmd_flow(args):
         print(F.settle(drv, r))
     elif args.sub == "at-home":
         ok = F.at_home(drv); print("home" if ok else "not home"); return 0 if ok else 1
+    elif args.sub == "add-pod":
+        from . import pod as P
+        from .flows import omnipod as OP
+        mode = args.mode or (P.record() or {}).get("mode") or "dash"
+        status = OP.add_pod(drv, r, F, mode, timeout=args.timeout)
+        for line in P.summary(status):
+            print(line)
     elif args.sub in ("tandem-feature-flags", "tandem-feature-flag"):
         from .flows import tandemkit as TK
         if not args.here:
@@ -1654,6 +1669,9 @@ def build_parser() -> argparse.ArgumentParser:
                         "for `th install --xcode` on a non-jailbroken iPhone")
     b.add_argument("--no-fetch", action="store_true", help="skip submodule sync")
     b.add_argument("--checkout-only", action="store_true")
+    b.add_argument("--o5-data", action="store_true",
+                   help="simulator: compile the pod emulator's Omnipod 5 registration data into OmnipodKit, as "
+                        "trio-test-e2e --pump pod-o5 does (an Omnipod DASH pod needs no special build)")
     b.set_defaults(fn=cmd_build)
 
     i = sp.add_parser("install", help="install the last build")
@@ -1719,6 +1737,12 @@ def build_parser() -> argparse.ArgumentParser:
     fap.add_argument("--field", metavar="A.B.C", help="print one field of the answer by dotted path")
     FTC.add_parsers(fts)
     ft.set_defaults(fn=cmd_faketandem)
+
+    pd = sp.add_parser("pod", help="the Omnipod emulator a --pump pod-dash|pod-o5 run talks to (LoopKit/pod): start/stop "
+                                   "it, read what the pod holds, make it act (harness/pod.py)")
+    from . import podcli as PDC
+    PDC.add_parsers(pd.add_subparsers(dest="sub", required=True))
+    pd.set_defaults(fn=cmd_pod)
 
     fi = sp.add_parser("faceid", help="simulator Face ID: enroll a face (trio-test-e2e does at launch), then answer an "
                                       "app's Face ID prompt (a bolus) with match or nomatch")
@@ -1961,6 +1985,11 @@ def build_parser() -> argparse.ArgumentParser:
     fl = sp.add_parser("flow", help="the app's UI flows (harness/flows/trio.py, loop.py)"); fls = fl.add_subparsers(dest="sub", required=True)
     for name in ("onboarding-walk", "add-cgm-sim", "add-pump-sim", "back-home", "dismiss", "settle", "at-home"):
         x = fls.add_parser(name); x.add_argument("--run")
+    x = fls.add_parser("add-pod", help="pair the simulated pod (`th pod start`) in the app: Add pump ▸ Omnipod, its "
+                                       "setup screens, Pair Pod, priming, the cannula, until the pod is running")
+    x.add_argument("--run")
+    x.add_argument("--mode", choices=["dash", "o5"], help="the pod type to choose (default: the running pod's)")
+    x.add_argument("--timeout", type=float, default=360, help="seconds for the whole setup (pairing and priming take about 2 min)")
     tk_help = {"tandem-feature-flags": "open TandemKit's Feature Flags screen and triple-tap the pump image to list them",
                "tandem-feature-flag": "turn one TandemKit feature flag on (or --off), revealing the list first"}
     for name, help_ in tk_help.items():

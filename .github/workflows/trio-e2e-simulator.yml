@@ -1,0 +1,102 @@
+# Written by ci/workflows.py: edit that and run it, not this file (tests/test_workflows.py checks).
+# Trio on the iOS Simulator with the app's Pump Simulator and simulated CGM:
+# the e2e job (e2e.yml, which is also Combined e2e), with the app and the pump fixed and this pump's inputs.
+#   gh workflow run trio-e2e-simulator.yml -R jwoglom/trio-test-harness -f trio=<PR or branch> -f post_comment=true
+#   ./trio-test-ci <PR or branch>
+name: Trio e2e (simulator)
+run-name: "Trio simulator: ${{ inputs.trio || (!inputs.submodules && 'dev') || '' }}${{ inputs.trio && inputs.submodules && ' + ' || '' }}${{ inputs.submodules }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      trio:
+        description: "PR or branch of nightscout/Trio (PR link, owner/repo#N, a PR number, or a branch; blank: dev, or the branch that has the submodule)"
+        type: string
+      submodules:
+        description: "Submodules (PR links or branches: PR link, owner/repo#N, or NAME@branch; space-separated)"
+        type: string
+      cherry_pick:
+        description: "Cherry-pick onto nightscout/Trio, in order (its PR = its own commits, commit sha, A..B, or branch; space-separated)"
+        type: string
+      submodule_cherry_pick:
+        description: "Cherry-pick onto submodules, in order (submodule PR, NAME@sha, NAME@A..B, NAME@branch; space-separated)"
+        type: string
+      configuration:
+        description: "Build configuration"
+        type: choice
+        options: ["Debug", "Release"]
+        default: "Debug"
+      skip_onboarding:
+        description: "Skip onboarding"
+        type: boolean
+        default: true
+      smoke:
+        description: "After launch, add the Glucose Simulator and the Pump Simulator. Off: stop at the home screen"
+        type: boolean
+        default: true
+      devices:
+        description: "Devices: phone (the iPhone app only), phone+watch (also the app's Watch app on a paired watch simulator), or auto (a small model decides from the app's and submodules' PRs)"
+        type: choice
+        options: ["phone", "phone+watch", "auto"]
+        default: "phone"
+      watch_model:
+        description: "Watch size when the watch is used (default: TH_WATCH_SIM_DEVICE, Apple Watch Series 11 (46mm))"
+        type: choice
+        options: ["default", "40mm", "41mm", "42mm", "44mm", "45mm", "46mm", "49mm"]
+        default: "default"
+      claude_model:
+        description: "Claude model for the agent (sonnet, opus, haiku, or a model ID)"
+        type: string
+        default: "sonnet"
+      agent_instructions:
+        description: "Extra focus for the agent"
+        type: string
+      agent_minutes:
+        description: "Agent time limit (minutes)"
+        type: number
+        default: 30
+      post_comment:
+        description: "Post PR comment"
+        type: boolean
+        default: false
+      sim_device:
+        description: "Simulator device"
+        type: string
+        default: "iPhone 17"
+      sim_runtime:
+        description: "Simulator runtime, e.g. iOS 26.3 (blank: newest installed)"
+        type: string
+      xcode:
+        description: "Xcode"
+        type: choice
+        options: ["26.2"]
+        default: "26.2"
+
+permissions:
+  contents: read
+
+# No concurrency group here: e2e.yml has it, from the inputs passed below, so the same test queues behind itself
+# whether it was started here or as Combined e2e, and a caller never waits on a group its own job holds.
+jobs:
+  e2e:
+    uses: ./.github/workflows/e2e.yml
+    secrets: inherit
+    with:
+      app: trio
+      pump: simulator
+      trio: ${{ inputs.trio }}
+      submodules: ${{ inputs.submodules }}
+      cherry_pick: ${{ inputs.cherry_pick }}
+      submodule_cherry_pick: ${{ inputs.submodule_cherry_pick }}
+      configuration: ${{ inputs.configuration }}
+      skip_onboarding: ${{ inputs.skip_onboarding }}
+      smoke: ${{ inputs.smoke }}
+      devices: ${{ inputs.devices }}
+      watch_model: ${{ inputs.watch_model }}
+      claude_model: ${{ inputs.claude_model }}
+      agent_instructions: ${{ inputs.agent_instructions }}
+      agent_minutes: ${{ format('{0}', inputs.agent_minutes) }}
+      post_comment: ${{ inputs.post_comment }}
+      sim_device: ${{ inputs.sim_device }}
+      sim_runtime: ${{ inputs.sim_runtime }}
+      xcode: ${{ inputs.xcode }}

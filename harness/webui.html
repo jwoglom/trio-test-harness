@@ -131,10 +131,11 @@ button.small{padding:2px 9px;font-size:12px;margin-top:8px;display:block}
     <fieldset id="pumpfields">
       <div class="row">
         <div><label for="pump">Pump (simulator)</label>
-          <select id="pump" name="pump" title="faketandem: a Tandem Mobi emulator; TandemKit is built on its virtual pump (Debug only)">
-            <option value="simulator" selected>Pump Simulator</option><option value="faketandem">Tandem on faketandem</option></select></div>
-        <div><label for="pump_setup">Tandem setup</label>
-          <select id="pump_setup" name="pump_setup" title="preseed: the app starts with the pump paired. walk: the agent adds and pairs it in the app">
+          <select id="pump" name="pump" title="faketandem: a Tandem Mobi emulator; TandemKit is built on its virtual pump (Debug only). pod: LoopKit/pod, an Omnipod emulator the app's OmnipodKit reaches through ImpossiBLE (Trio dev, LoopWorkspace next-dev)">
+            <option value="simulator" selected>Pump Simulator</option><option value="faketandem">Tandem on faketandem</option>
+            <option value="pod-dash">Omnipod DASH on pod</option><option value="pod-o5">Omnipod 5 on pod</option></select></div>
+        <div><label for="pump_setup">Emulated pump's setup</label>
+          <select id="pump_setup" name="pump_setup" title="already paired: faketandem is seeded as paired; a pod is paired through the app's own setup before the agent starts. walk: the agent adds and pairs it in the app">
             <option value="preseed" selected>already paired</option><option value="walk">agent walks the setup</option></select></div>
       </div>
       <div class="row">
@@ -148,6 +149,8 @@ button.small{padding:2px 9px;font-size:12px;margin-top:8px;display:block}
                  title="comma-separated presets, each tested from a new pump and a reinstalled app with an agent pass of its own (overrides Pump history; at most 6)"></div>
         <div><label for="faketandem_ref">faketandem ref</label>
           <input type="text" id="faketandem_ref" name="faketandem_ref" placeholder="main"></div>
+        <div><label for="pod_ref">pod ref</label>
+          <input type="text" id="pod_ref" name="pod_ref" placeholder="main" title="branch or tag of LoopKit/pod, for a pod pump"></div>
       </div>
     </fieldset>
     <fieldset id="devfields">

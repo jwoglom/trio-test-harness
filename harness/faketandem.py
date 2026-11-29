@@ -53,8 +53,9 @@ PAIRED_PAIRING_STATE = "PairStep2"
 PUMP_BASAL_RATE = 0.85
 MAX_BASAL = 2.0
 MAX_BOLUS = 10.0
-# faketandem's built-in -scenario presets (its pkg/harness/scenarios), in the order the web UI and the e2e workflow's
-# pump_scenario choice list them. A faketandem ref older than a preset refuses it at start.
+# faketandem's built-in -scenario presets (its pkg/harness/scenarios), in the order the web UI and the TandemKit e2e
+# workflows' pump_scenario choice list them. ci/workflows.py writes that choice from here: after adding a preset, run
+# it. A faketandem ref older than a preset refuses it at start.
 SCENARIOS = {
     "recent-doses": "6 h: pump and app boluses (one stopped short), 0% temp, suspend and resume, a 150% temp still "
                     "running; about 3.2 U IOB",

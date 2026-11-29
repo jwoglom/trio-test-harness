@@ -101,10 +101,15 @@ class BuildInfo:
     scheme: str = ""
     app: str = "trio"
     conditions: list = field(default_factory=list)   # extra Swift compilation conditions, e.g. TANDEMKIT_VIRTUAL_PUMP
+    features: list = field(default_factory=list)     # what else was built in, e.g. POD_O5
 
     @property
     def virtual_pump(self) -> bool:
         return VIRTUAL_PUMP in self.conditions
+
+    @property
+    def pod_o5(self) -> bool:
+        return POD_O5 in self.features
 
     def save(self) -> None:
         path = apps.get(self.app).last_build
@@ -962,6 +967,7 @@ def resolve_packages(src: Path, scheme: str, app: "str | apps.App | None" = None
 
 
 VIRTUAL_PUMP = "TANDEMKIT_VIRTUAL_PUMP"
+POD_O5 = "pod-o5"       # a build with the simulated pod's Omnipod 5 registration data compiled into OmnipodKit
 
 
 def virtual_pump_build_settings(src: Path, app: "str | apps.App | None" = None) -> dict:
@@ -1002,15 +1008,31 @@ SANITIZER_SETTINGS = {"thread": {"ENABLE_THREAD_SANITIZER[sdk=iphonesimulator*]"
                       "address": {"ENABLE_ADDRESS_SANITIZER[sdk=iphonesimulator*]": "YES"}}
 
 
-def build(src: Path, target: str, *, configuration: str = "Debug", clean: bool = False,
-          git_info: dict | None = None, log_path: Path | None = None, trollstore: bool = False,
-          conditions: tuple[str, ...] = (), sanitizer: str | None = None, save: bool = True,
-          timeout: float | None = None, app: "str | apps.App | None" = None,
-          derived_data: Path | None = None, scheme: str | None = None) -> BuildInfo:
+def build(src: Path, target: str, *, o5_data: bool = False, **options) -> BuildInfo:
+    """xcodebuild the app (`_build` has the options). `o5_data` compiles the simulated pod's Omnipod 5 registration
+    data into OmnipodKit (harness/pod.py `o5_registration`): the file is in the checkout only while xcodebuild runs.
+    Every build first removes one an interrupted build left there, so it can never reach another build."""
+    from . import pod
+    pod.remove_stale_o5_data(src)
+    if not o5_data:
+        return _build(src, target, **options)
+    if target != "sim":
+        raise HarnessError("the simulated pod's Omnipod 5 registration data goes into simulator builds only")
+    with pod.o5_registration(src):
+        return _build(src, target, features=(POD_O5,), **options)
+
+
+def _build(src: Path, target: str, *, configuration: str = "Debug", clean: bool = False,
+           git_info: dict | None = None, log_path: Path | None = None, trollstore: bool = False,
+           conditions: tuple[str, ...] = (), sanitizer: str | None = None, save: bool = True,
+           timeout: float | None = None, app: "str | apps.App | None" = None,
+           derived_data: Path | None = None, scheme: str | None = None,
+           features: tuple[str, ...] = ()) -> BuildInfo:
     """`conditions` are extra Swift compilation conditions (e.g. TANDEMKIT_VIRTUAL_PUMP), `sanitizer` is thread or
     address, `save=False` leaves the app's last-build JSON (what `th install` installs) alone, and `timeout` (seconds)
     stops xcodebuild with BuildTimeout instead of letting a CI job's limit kill it without a report. Each app has its
-    own scheme, workspace and DerivedData (harness/apps.py); `derived_data` and `scheme` replace them."""
+    own scheme, workspace and DerivedData (harness/apps.py); `derived_data` and `scheme` replace them. `features` are
+    recorded with the build (BuildInfo.features)."""
     a = _app(app)
     scheme = scheme or a.scheme
     workspace = a.workspace
@@ -1095,7 +1117,7 @@ def build(src: Path, target: str, *, configuration: str = "Debug", clean: bool =
                    source_dir=str(src), app_path=str(app_path), bundle_id=_bundle_id_from_app(app_path),
                    ipa_path=str(ipa) if ipa else None, git=git_info or {},
                    xcode=xcode.xcode_version(xcode.find_xcode()), scheme=scheme, app=a.key,
-                   conditions=list(conditions))
+                   conditions=list(conditions), features=list(features))
     if save:
         bi.save()
     log(f"built {bi.bundle_id} at {app_path}")

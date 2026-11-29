@@ -1,6 +1,6 @@
 ---
 name: trio-fake-devices
-description: Configure Trio's fake devices — the Glucose Simulator CGM and the Pump Simulator, or a Tandem Mobi emulated by faketandem — on the simulator or the phone via the home-screen "Add CGM" / "Add pump" shortcuts, and verify readings appear. Use when asked to add a fake CGM/pump, set up simulators in Trio, test the Tandem pump's setup or driver (TandemKit) without a pump, or when a test needs glucose data and a pump.
+description: Configure Trio's fake devices — the Glucose Simulator CGM and the Pump Simulator, a Tandem Mobi emulated by faketandem, or an Omnipod DASH / Omnipod 5 emulated by pod — on the simulator or the phone via the home-screen "Add CGM" / "Add pump" shortcuts, and verify readings appear. Use when asked to add a fake CGM/pump, set up simulators in Trio, test the Tandem pump's setup or driver (TandemKit) or the Omnipod's (OmnipodKit: pairing, pod changes, faults, alerts) without a pump, or when a test needs glucose data and a pump.
 ---
 
 # trio-fake-devices
@@ -34,7 +34,8 @@ the pump can be a Tandem Mobi emulated by faketandem instead of the Pump Simulat
 build: `trio-test-e2e --mode simulator --pump faketandem [--pump-setup preseed|walk] [--pump-scenario recent-doses|a,b,c|auto]
 [--faketandem-ref REF]` builds Trio with `TANDEMKIT_VIRTUAL_PUMP` (Debug only; its own DerivedData, `…-virtualpump`),
 starts faketandem (built with Go from jwoglom/faketandem, `TH_FAKETANDEM_*`) and hands the app its address at every
-launch. CI: `pump`, `pump_setup`, `pump_scenario` and `faketandem_ref`; `trio-test-ci --pump faketandem …`.
+launch. CI: the "Trio e2e (TandemKit)" / "Loop e2e (TandemKit)" workflows (`pump_setup`, `pump_scenario`,
+`faketandem_ref`); `trio-test-ci --pump faketandem …`.
 - `--pump-setup preseed` (default): the app starts with the pump paired. faketandem holds a long-term key, and the
   app's `PumpManagerState.plist` holds the driver's state after a pairing with it. Check with `th faketandem status`
   (connected, authenticated).
@@ -64,3 +65,36 @@ launch. CI: `pump`, `pump_setup`, `pump_scenario` and `faketandem_ref`; `trio-te
   `th faketandem start --setup preseed [--scenario …] --seed` and `th launch`.
 - Restart the app only with `th launch`. Started from its icon, it has no faketandem address and reports Bluetooth as
   unsupported.
+
+## Omnipod on the pod emulator (simulator)
+
+For OmnipodKit (pairing and priming a pod, pod changes, the pod's settings screens, faults, alerts, lost commands), the
+pump can be an Omnipod DASH or Omnipod 5 emulated by LoopKit/pod instead of the Pump Simulator:
+`trio-test-e2e --mode simulator --pump pod-dash|pod-o5 [--pump-setup preseed|walk] [--pod-ref REF]`. The app is an
+ordinary build (for `pod-o5`, with the emulator's Omnipod 5 registration data compiled into OmnipodKit for that build
+only), launched with ImpossiBLE injected, which OmnipodKit finds and then talks to the pod instead of mocking one. The
+checkout's OmnipodKit must have that check: Trio `dev` and LoopWorkspace `next-dev` do, and the run refuses a checkout
+that does not. CI: the "Trio e2e (DASH)" / "(O5)" and "Loop e2e (DASH)" / "(O5)" workflows (`pump_setup`, `pod_ref`);
+`trio-test-ci --pump pod-dash …`. README "Omnipod on the pod emulator" has the details.
+- `--pump-setup preseed` (default): the smoke stage pairs, primes and starts the pod through the app's own setup
+  (`th flow add-pod`; about two minutes, most of it priming). Check with `th pod status`: paired, Running, basal running.
+- `--pump-setup walk`: pair it in the app. Home ▸ "Add pump" ▸ **Omnipod** (Loop: Add Pump ▸ Omnipod), Continue / Next
+  through Pod Setup, Expiration Reminder, Low Reservoir and Insulin Type, choose the pod type (**Omnipod DASH** or
+  **Omnipod 5**) and Confirm Pod Type, Pair Pod (pairing, then about a minute of priming), Continue, Attach Pod ▸
+  Continue ▸ Confirm, drag the Insert Cannula slide button to its right end (`th drag X1 Y X2 Y --hold 0.3`), Continue,
+  Check Cannula ▸ Yes, Finish Setup. `ci/agent-pod.md` ("Pairing a pod") has it step by step.
+- `th pod status` shows what the pod holds (`--field paired|progress|delivered|bolusActive|fault`, `--json`); `th pod
+  log` its own log. The pod is the judge of what was delivered: compare it with the app after each dose.
+- The pod's side of a test: `th pod reservoir 8` (low reservoir; 0 = empty), `th pod age 71h30m` (expires at 72 h, stops
+  at 80), `th pod alerts low-reservoir|clear`, `th pod fault occlusion|empty-reservoir|expired|0x31|clear` (a fault is
+  final to the app: relaunch before testing another), `th pod crash before|after` (an unacknowledged command; the pod
+  comes back with its state), `th pod ignore N`, `th pod hangup N [--after-answering]`, `th pod fail-connects N`.
+- A pod change: Deactivate Pod in the app (a slide button too). The deactivated pod goes away and a new, unpaired pod
+  of the same type takes its place by itself; pair it as above. `th pod new [--mode o5]` replaces the pod without the
+  app being told (a pod thrown away, or the app's Discard Pod).
+- By hand: `th build …` (add `--o5-data` for an Omnipod 5), `th install --reinstall`, `th pod start [--mode o5]`,
+  `th launch --preseed-onboarding`, `th flow add-cgm-sim`, `th flow add-pod`; `th pod stop` when done.
+- Restart the app only with `th launch`. Started from its icon it has no ImpossiBLE, and OmnipodKit then **mocks** the
+  pod: every command seems to work and `th pod status` never changes.
+- Nothing here has run on a Mac yet (docs/HANDOFF.md "Omnipod on the pod emulator" lists what to check first): look at
+  the screenshots before trusting `flow add-pod`.

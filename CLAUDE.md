@@ -30,6 +30,15 @@ Conventions:
 - Trio's documentation (https://triodocs.org): `./trio-test-harness docs search|toc|page` reads it as text (with
   `--app loop`, LoopDocs). Always look a setting or option up there to find where it lives in the app before navigating
   or documenting it.
+- Emulated pumps on the simulator: `--pump faketandem` (a Tandem Mobi, `harness/faketandem.py`, `th faketandem`) and
+  `--pump pod-dash|pod-o5` (an Omnipod, `harness/pod.py`, `th pod`). With either, start the app only with `th launch`:
+  the launch hands the app the emulator (for a pod, ImpossiBLE injected), and an app started from its icon has none
+  (OmnipodKit then mocks the pod, and nothing reaches the emulator).
+- CI has one workflow per app and pump (`.github/workflows/{trio,loop}-e2e-{simulator,tandemkit,dash,o5}.yml`), each a
+  thin caller of the job in `e2e.yml`, which started by hand is "Combined e2e" (the app and the pump as inputs, beside
+  all the others). `ci/workflows.py` writes the eight: change an input there and run it, never in the files; an input
+  of the job goes into both of e2e.yml's triggers (`tests/test_workflows.py` checks both). `./trio-test-ci` picks the
+  workflow from `--app` and `--pump`, or e2e.yml with `--combined`.
 - Whether the phone or simulator is in use: `./trio-test-harness busy` (the device lock, `harness/busy.py`) is the only answer. `trio-test-e2e` holds it for its run and a web UI job for its agent step; the OS frees it when they exit. Never infer a run from process lists: idle `claude` sessions started as `claude ./trio-test-e2e --pr ...` keep that text in their command line for days and drive nothing.
 - All UI coordinates are **screenshot pixels** for both targets. Look at the PNG before tapping.
 - Secrets/machine settings live in `harness.env` and `.env` (both gitignored). Never commit them, never print the VNC password.

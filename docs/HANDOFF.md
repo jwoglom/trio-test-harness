@@ -272,7 +272,8 @@ until merged: pass `--faketandem-ref` until then).
 - TandemKit's feature flags: `ci/agent-tandemkit-flags.md` goes into every faketandem run's agent notes, with the
   flags read from the build's TandemKit (`flows/tandemkit.py` `known_flags`), so a flag a PR adds is listed and
   `flow tandem-feature-flag` takes it. 42516779754's agent never found Manual Temp Basal Support.
-- `report pr --body` and the e2e workflow's `comment_on_run`/`comment_body`: verified by run 40267059203, which posted a
+- `report pr --body` and the e2e workflow's `comment_on_run`/`comment_body` (since 2026-11-29 `e2e-comment.yml`'s
+  `run_id`/`body`): verified by run 40267059203, which posted a
   written comment on jwoglom/TandemKit#609 with 14 of run 40263901771's screenshots uploaded inline, and again by run
   40289321649 for run 40279063228. `comment_on_run` without `comment_body` (the comment generated from the run, as
   `post_comment` writes it) is not verified in CI yet; `report markdown --run` gives that comment for run 42442132840's
@@ -293,6 +294,84 @@ until merged: pass `--faketandem-ref` until then).
   400), so `suspend --reason occlusion --keep-temp` goes through (bare `--keep-temp` means occlusion), and the wrappers
   gained `alert|alarm|malfunction|reminder|cgmalert raise|clear` and `cartridge ready|insert` (faketandem's alerts and
   cartridge-change API), with cookbook entries for them, the refusals and `connection.subscribed`. Stub faketandem only.
+
+## Omnipod on the pod emulator (`--pump pod-dash|pod-o5`, 2026-11-29): nothing has run on a Mac yet
+The app's OmnipodKit against LoopKit/pod, an Omnipod DASH / Omnipod 5 emulator, through ImpossiBLE injected at launch
+(README "Omnipod on the pod emulator"; `harness/pod.py`, `harness/podcli.py`, `harness/flows/omnipod.py`,
+`ci/agent-pod*.md`). Written in a Linux session with no Mac, from pod's README and source, g7sim's ImpossiBLE build
+script, and OmnipodKit at the commit Trio dev pins (loopandlearn/OmnipodKit 6fdf0e0).
+- Which apps can use it: OmnipodKit talks to a pod in the Simulator only where `OmniPumpManager.mocksPod` looks for
+  ImpossiBLE's `CBSPeripheral`. Read on 2026-11-29: Trio `dev` (6fdf0e0) and LoopWorkspace `next-dev` (dc8b923) have
+  it; LoopWorkspace `feat/tandem-closed-beta` (0c6d68b) and LoopKit/OmnipodKit's own branches do not. `pod.check_source`
+  refuses the others before the build.
+- Verified on Linux, without a simulator: `th pod start` fetching and building pod `main` (b941618) with Go, and every
+  `th pod` subcommand against that real pod (`status`, `reservoir`, `age`, `alerts`, `fault`, `crash`, `ignore`,
+  `hangup`, `fail-connects`, `command`, `api`, `log`, `new --mode o5`, `stop --save`); a hand-written ImpossiBLE
+  client (hello + scan on `/tmp/impossible.sock`) got the pod's advertisement; the supervisor restarting a killed pod;
+  `th pod o5data` (pod's `cmd/o5keypair -swift`); the pipeline's `stage_pod` and `pair_pod` with the app's side
+  stubbed; `tests/test_pod.py` (the CLI against a stub pod, the supervisor around a stand-in binary, O5Data.swift's
+  stay in the checkout, `flow add-pod` over a scripted screen).
+- Found on the way: pod b941618 restored from the state file of a pod that was never paired reports itself paired
+  (its empty `ltk` array comes back as a key), and then waits for a session instead of a pairing. The supervisor
+  therefore replaces an unpaired pod that exited with a new one instead of restoring it (`pod.paired`), and
+  `pod start --keep` refuses one. Worth reporting to LoopKit/pod.
+- **Never run, in the order to try them on the Mac:**
+  1. `th pod library`: g7sim's patches applied with `git apply` to the ImpossiBLE commit its script pins, compiled
+     for arm64 and x86_64 (g7sim's own script builds arm64 alone), ad hoc signed.
+  2. `th pod start`, `th --target sim launch`: that `SIMCTL_CHILD_DYLD_INSERT_LIBRARIES` loads the library into Trio
+     (`th pod log` should show the app's bundle id "connected" with ImpossiBLE's version) and that Trio dev's
+     OmnipodKit then stops mocking. pod's README documents exactly this for Loop on LoopWorkspace next-dev.
+  3. `th flow add-pod`: every label and the screen order are from OmnipodKit's source. Least certain: Trio's picker
+     row (`devicePickerItem-Omni`, else "Omnipod"); whether the action button's accessibility identifier
+     (`button_next_action`) is what WebDriverAgent reports as its name, with the state in its label; the Insert Cannula
+     slide button (`drag` from 12% to 94% of the screen's width with a 0.3 s hold, then a plain swipe on the second
+     try); and whether Trio swaps OmnipodKit's setup for the pod's settings screen once the pump manager is created,
+     as it does for TandemKit when the setup starts from Settings ▸ Devices (the flow taps that screen's "Pair Pod"
+     and goes on, but has not seen it).
+  4. `--pump pod-o5`: that O5Data.swift in `OmnipodKit/OmnipodKit/` is compiled without a project change (the pinned
+     project lists that folder as a synchronized root group), that the app then shows "Ready to pair with an Omnipod
+     5 Pod.", and the Omnipod 5 pairing itself.
+  5. `trio-test-e2e --pump pod-dash` end to end, then CI ("Trio e2e (DASH)"; the job's "Stop the pod" step) and the
+     web UI's two new pump options and "pod ref" field.
+  6. Loop: `--app loop --branch next-dev --pump pod-dash` (the harness has only built Loop's `feat/tandem-closed-beta`).
+- Not done: starting with a pod already paired without driving the UI (it would mean writing OmnipodKit's
+  PumpManagerState and pod's state file to match: keys, sequence numbers, the pod's progress); g7sim as the CGM
+  beside the pod (needs g7sim's `impossible-mux` on the socket); pump history scenarios (pod replays none).
+
+## CI: one workflow per app and pump, and Combined e2e (2026-11-29): not yet run on GitHub
+The one `workflow_dispatch` workflow with an `app` and a `pump` input gained eight beside it, each with only its
+pump's inputs (README "CI"): Trio / Loop e2e (simulator | TandemKit | DASH | O5),
+`<app>-e2e-<simulator|tandemkit|dash|o5>.yml`, written by `ci/workflows.py`. The job stayed in
+`.github/workflows/e2e.yml`, which now has two triggers declaring the same inputs: `workflow_call`, for the eight,
+which call it with `app` and `pump` fixed, and `workflow_dispatch`, as before, under the name **Combined e2e**: every
+app and pump with all the parameters. The job's steps are unchanged but for `pod_ref`, an input of its own.
+`comment_on_run` / `comment_body` left for `e2e-comment.yml` (`pr`, `run_id`, `app`, `body`): the same job as before,
+which runs 40267059203 and 40289321649 (above) exercised under its old inputs. `trio-test-ci` picks the app's and
+pump's workflow from `--app` and `--pump` and sends only that workflow's inputs; `--combined` starts e2e.yml with the
+app and the pump as inputs.
+- Checked here: `tests/test_workflows.py` (the eight files are what the script writes; each offers only its pump's
+  inputs; every `with:` key is an input of the job, in the type it declares; e2e.yml's two triggers declare the same
+  inputs with the same defaults; `trio-test-ci`'s fields are inputs of the workflow it picks) and a PyYAML parse of
+  every file. No actionlint here, and nothing was dispatched.
+- **To verify on GitHub, in this order.** Before the merge, Combined e2e from the branch, which works because e2e.yml
+  is on the default branch already: `./trio-test-ci <PR> --combined --ref <branch>`. That runs this branch's job as
+  the old workflow ran it, with nothing of the calling in the way, so it shows the job itself is intact; with `--pump
+  pod-dash` it is also the first CI run of a pod. After the merge (GitHub starts only workflows whose file is on the
+  default branch, so the eight cannot be tried sooner), "Trio e2e (simulator)" (`./trio-test-ci <PR>`): that a
+  caller's inputs reach the called job (booleans as booleans; `agent_minutes`, a number in the caller, as the string
+  the job declares for a caller, through `format()`), that `secrets: inherit` gives the job its four secrets, that the
+  self-hosted runner takes a called job, and that the job's `concurrency` group, the only one (the eight set none),
+  queues a second identical run. Then one TandemKit run with `pump_scenario`, and `e2e-comment.yml` on an earlier run.
+- What changes for whoever starts runs: nothing for a caller of e2e.yml (same file, same inputs, plus `pod_ref`;
+  it is listed as "Combined e2e" now), except that `comment_on_run` and `comment_body` are no longer inputs there.
+  Runs started through one of the eight show their job as "e2e / e2e". A blank PR-or-branch input in one of the eight
+  is the branch for the pump where the app's base branch is not it (`REF_DEFAULTS` in `ci/workflows.py`):
+  `feat/tandem` in Trio e2e (TandemKit), `feat/tandem-next-dev` in Loop e2e (TandemKit) (both read on 2026-11-29:
+  each has the TandemKit submodule), and `next-dev` in Loop e2e (DASH / O5), since Loop's base branch pins an
+  OmnipodKit that mocks the pod. Combined e2e, like a local `trio-test-e2e`, has none of these: blank there is the
+  harness's base branch (`dev`; Loop: `TH_LOOP_BASE_BRANCH`, `feat/tandem-closed-beta`).
+- Other repos' tooling that starts these runs was not looked at (no access to it from the session that made the
+  split). With Combined e2e kept, it goes on working unless it uses `comment_on_run`.
 
 ## Still unverified
 - `th versionmock` / `th test version-check` (`harness/versionmock.py`, `harness/shims/THVersionMock.m`, 2026-11-23,

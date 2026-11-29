@@ -4,7 +4,8 @@
     ./trio-test-harness webui --port 9000 --open
     ./trio-test-harness webui --host 0.0.0.0        # other machines too (or TH_WEBUI_HOST in harness.env)
 
-The form has the options of .github/workflows/e2e.yml (and ./trio-test-ci), plus the target: rooted-vnc (the
+The form has the options of Combined e2e (.github/workflows/e2e.yml, whose job the workflow of each app and pump
+calls; ./trio-test-ci picks among them), plus the target: rooted-vnc (the
 jailbroken iPhone, default) or simulator. A job runs the workflow's stages here, with this Mac's harness.env, gh
 login and claude login:
 
@@ -315,13 +316,21 @@ class Manager:
         if xcode and xcode not in _xcodes():
             raise ValueError(f"xcode: {xcode} is not installed")
         pump, pump_setup = text("pump") or "simulator", text("pump_setup") or "preseed"
-        if pump not in ("simulator", "faketandem") or pump_setup not in ("preseed", "walk"):
-            raise ValueError("pump: simulator or faketandem; pump_setup: preseed or walk")
+        from .pipeline import PUMPS
+        if pump not in PUMPS or pump_setup not in ("preseed", "walk"):
+            raise ValueError(f"pump: {', '.join(PUMPS)}; pump_setup: preseed or walk")
         if pump == "faketandem" and (target != "simulator" or conf != "Debug"):
             raise ValueError("pump: faketandem runs on the simulator, in a Debug build")
+        if pump.startswith("pod-") and target != "simulator":
+            raise ValueError("pump: the pod emulator runs on the simulator")
         pump_scenario, faketandem_ref = text("pump_scenario", 200), text("faketandem_ref", 100)
+        pod_ref = text("pod_ref", 100)
+        if pod_ref and not re.fullmatch(r"[\w./-]+", pod_ref):
+            raise ValueError("pod_ref: letters, digits and . / - _ only")
         # several presets, run one after another (harness/rounds.py), override the single choice
         pump_scenario = text("pump_scenarios", 1000) or pump_scenario
+        if pump_scenario and pump != "faketandem":
+            raise ValueError("pump_scenario: pump history is for the faketandem pump")
         if pump_scenario and pump_scenario != "auto":
             names = [n.strip() for n in pump_scenario.split(",") if n.strip()]
             if not names or any(n not in FT_SCENARIOS for n in names):
@@ -344,7 +353,8 @@ class Manager:
                 "post_comment": bool(f.get("post_comment")), "xcode": xcode, "agent": bool(f.get("agent", True)),
                 "sim_device": text("sim_device", 100), "sim_runtime": text("sim_runtime", 100),
                 "devices": devices, "watch_model": text("watch_model", 100),
-                "pump": pump, "pump_setup": pump_setup, "pump_scenario": pump_scenario, "faketandem_ref": faketandem_ref}
+                "pump": pump, "pump_setup": pump_setup, "pump_scenario": pump_scenario, "faketandem_ref": faketandem_ref,
+                "pod_ref": pod_ref}
 
     # --- running ---
 
@@ -380,12 +390,17 @@ class Manager:
 
 def _sims(inp: dict) -> list[str]:
     """The fake devices a job sets up (jobs from before the split have one "smoke" flag). The faketandem pump is
-    seeded or walked, not set up by the smoke stage."""
+    seeded or walked and a pod is paired or left (`_pairs_pod`), so neither comes with the Pump Simulator."""
     old = inp.get("smoke", True)
     cgm = "CGM Simulator" if inp.get("app") == "loop" else "Glucose Simulator"
-    faketandem = inp.get("pump") == "faketandem"
+    emulated = (inp.get("pump") or "simulator") != "simulator"
     return [n for n, k in ((cgm, "cgm_sim"), ("Pump Simulator", "pump_sim"))
-            if inp.get(k, old) and not (faketandem and k == "pump_sim")]
+            if inp.get(k, old) and not (emulated and k == "pump_sim")]
+
+
+def _pairs_pod(inp: dict) -> bool:
+    """Whether trio-test-e2e's smoke stage pairs the job's pod itself (pipeline.pairs_pod)."""
+    return (inp.get("pump") or "").startswith("pod-") and (inp.get("pump_setup") or "preseed") == "preseed"
 
 
 def run_job(job: Job) -> None:
@@ -403,8 +418,9 @@ def run_job(job: Job) -> None:
            *job.data["e2e_args"]]
     # The fake CGM/pump setup steps are left out of report.html and the comment, as in CI.
     sims = _sims(inp)
-    cmd += ["--hide-setup-screenshots"] if sims else ["--no-smoke"]
-    cmd += ["--no-cgm-sim"] if sims == ["Pump Simulator"] else []
+    # a pod to pair keeps the smoke stage, whichever simulators were ticked
+    cmd += ["--hide-setup-screenshots"] if sims or _pairs_pod(inp) else ["--no-smoke"]
+    cmd += ["--no-cgm-sim"] if sims == ["Pump Simulator"] or (not sims and _pairs_pod(inp)) else []
     cmd += ["--no-pump-sim"] if sims and "Pump Simulator" not in sims else []
     if inp["target"] == "simulator":
         cmd += ["--devices", inp.get("devices") or "phone"]
@@ -413,6 +429,9 @@ def run_job(job: Job) -> None:
         cmd += ["--pump", "faketandem", "--pump-setup", inp.get("pump_setup") or "preseed"]
         cmd += ["--pump-scenario", inp["pump_scenario"]] if inp.get("pump_scenario") else []
         cmd += ["--faketandem-ref", inp["faketandem_ref"]] if inp.get("faketandem_ref") else []
+    elif (inp.get("pump") or "").startswith("pod-"):
+        cmd += ["--pump", inp["pump"], "--pump-setup", inp.get("pump_setup") or "preseed"]
+        cmd += ["--pod-ref", inp["pod_ref"]] if inp.get("pod_ref") else []
     rc, out = job.sh(cmd, env)
     # The pipeline prints its run directory at the end ("run: <dir>"); runs/.current may belong to another session.
     m = re.findall(r"^run:\s+(/\S.*)$", out, re.M)
@@ -455,6 +474,13 @@ def run_job(job: Job) -> None:
                 smoke_note += (", and a Tandem pump on faketandem " + ("not set up yet: you walk its setup"
                                if setup == "walk" else "already paired") + " (see below)")
                 more += faketandem.agent_notes(rd) + rounds.agent_notes(rd)
+            elif (inp.get("pump") or "").startswith("pod-"):
+                from . import pod
+                meta = read_json(rd / "run.json", {}).get("pump") or {}
+                smoke_note += (f", and an {pod.MODES.get(meta.get('mode') or '', 'Omnipod')} pod on the pod emulator "
+                               + ("paired and running" if meta.get("paired") else "not paired yet: you pair it in "
+                                  "the app") + " (see below)")
+                more += pod.agent_notes(rd)
             more += pipeline.setup_notes(rd)
             if watch:
                 more += "\n" + (REPO_ROOT / "ci" / "agent-watch.md").read_text()
@@ -530,6 +556,9 @@ def run_job(job: Job) -> None:
     if inp.get("pump") == "faketandem":
         # the pump's side of the run (state, history, request log, log) into the run, as in CI
         job.sh(["./trio-test-harness", "faketandem", "stop", *(["--save", "--run", str(rd)] if rd else [])], env)
+    elif (inp.get("pump") or "").startswith("pod-"):
+        # the pod's side of the run (status, log) into the run, as in CI
+        job.sh(["./trio-test-harness", "pod", "stop", *(["--save", "--run", str(rd)] if rd else [])], env)
 
     # --- highlights: a separate pass with no memory of the session picks the relevant screenshots ---
     # Without an agent nothing was tested beyond launch/setup, so there is nothing to pick (the comment has no shots).
