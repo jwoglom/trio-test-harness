@@ -349,11 +349,14 @@ workflow from `--app` and `--pump` and sends only that workflow's inputs.
 - Checked here: `tests/test_workflows.py` (the eight files are what the script writes; each offers only its pump's
   inputs; every `with:` key is an input of the shared job, in the type it declares; `trio-test-ci`'s fields are
   inputs of the workflow it picks) and a PyYAML parse of every file. No actionlint here, and nothing was dispatched.
-- **To verify on GitHub, in this order:** dispatch "Trio e2e (simulator)" from the branch (`./trio-test-ci <PR> --ref
-  <branch>`): that a caller's inputs reach the called job (booleans as booleans; `agent_minutes`, a number in the
-  caller, as the string the job declares, through `format()`), that `secrets: inherit` gives the job its four
-  secrets, and that the self-hosted runner takes a called job as it took the old one. Then one TandemKit run with
-  `pump_scenario`, and `e2e-comment.yml` on an earlier run.
+- **To verify on GitHub, in this order,** once the files are on the default branch (GitHub dispatches only workflows
+  that are there, so the eight cannot be tried from this branch first; `--ref <branch>` works for later changes to
+  them): dispatch "Trio e2e (simulator)" (`./trio-test-ci <PR>`): that a caller's inputs reach the called job
+  (booleans as booleans; `agent_minutes`, a number in the caller, as the string the job declares, through
+  `format()`), that `secrets: inherit` gives the job its four secrets, and that the self-hosted runner takes a called
+  job as it took the old one. Then one TandemKit run with `pump_scenario`, and `e2e-comment.yml` on an earlier run.
+  Merging also ends the old way of starting a run at once: update what still uses it first (README "CI" has the
+  old-to-new table). In this repo that was only `trio-test-ci`; other repos' tooling was not looked at.
 - Changes to expect: runs show their job as "e2e / e2e"; the old workflow's run history stays under `e2e.yml`, now
   listed as "e2e job (shared)"; `gh workflow run e2e.yml ...` no longer works (it has no `workflow_dispatch`), and
   neither do the `app`, `pump`, `comment_on_run` and `comment_body` fields. A blank PR-or-branch input is the branch

@@ -59,6 +59,7 @@ The run takes 30–90 minutes. Do not poll. Run `./trio-test-ci --attach <run id
 ```
 mkdir -p <scratch>/ci-<id> && cd <scratch>/ci-<id>
 gh run download <id> -R jwoglom/trio-test-harness -n trio-e2e-<id>     # agent-summary.md, report.html, screenshots/, steps.jsonl, pr.md
+                                                                       # (a Loop run's artifact is loop-e2e-<id>)
 gh run view <id> -R jwoglom/trio-test-harness --log > job.log          # the agent's tool calls, if something went wrong
 ```
 Read `agent-summary.md`, then look at the screenshots yourself before believing it. A job can succeed while the agent
