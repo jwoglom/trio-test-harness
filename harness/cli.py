@@ -1336,6 +1336,11 @@ def cmd_webui(args):
     return 0
 
 
+def cmd_job(args):
+    from . import jobrun
+    return jobrun.main(args)
+
+
 # ---------------- flows / tests -----------------
 
 def cmd_flow(args):
@@ -1981,6 +1986,17 @@ def build_parser() -> argparse.ArgumentParser:
     wu.add_argument("--token", "--password", "-p", dest="token", metavar="TOKEN",
                     help="access token for the page (default: a random one kept in runs/.tmp/webui-token)")
     wu.set_defaults(fn=cmd_webui)
+
+    jb = sp.add_parser("job", help="the web UI's job (the e2e job: trio-test-e2e, the agent, highlights, report) from "
+                                   "the command line, with no server (harness/jobrun.py)")
+    jbs = jb.add_subparsers(dest="sub", required=True)
+    jr = jbs.add_parser("run", help="run one job here and wait for it; exit 0 only when it passed. --target: "
+                                     "simulator (default, as in CI; not $TH_TARGET) or rooted-vnc")
+    jr.add_argument("-f", "--field", action="append", metavar="NAME=VALUE",
+                    help="an input of the e2e job, named as Combined e2e's (.github/workflows/e2e.yml); repeat")
+    jr.add_argument("--output", metavar="DIR", help="write steps.json while it runs, and what CI uploads (the run "
+                                                    "directory as <app>-e2e-<digits>/, report.html, comment.md) at the end")
+    jb.set_defaults(fn=cmd_job)
 
     fl = sp.add_parser("flow", help="the app's UI flows (harness/flows/trio.py, loop.py)"); fls = fl.add_subparsers(dest="sub", required=True)
     for name in ("onboarding-walk", "add-cgm-sim", "add-pump-sim", "back-home", "dismiss", "settle", "at-home"):
