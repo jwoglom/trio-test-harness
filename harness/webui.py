@@ -451,6 +451,7 @@ def run_job(job: Job) -> None:
 
     # --- agent: Claude Code tests what the PR describes, sandboxed as in CI ---
     agent_failed = False
+    evidence_saved = False
     if rc == 0 and rd and not inp.get("agent", True):
         job.stage("agent", "skipped", "Trigger agent was off")
     elif rc == 0 and rd:
@@ -549,6 +550,10 @@ def run_job(job: Job) -> None:
         finally:
             # crash reports from the agent's session (the e2e step saved those before it)
             job.sh(["./trio-test-harness", "--target", target, "crashes", "--save", "--run", str(rd)], env)
+            if watch:
+                # the phone-watch link's evidence, whatever the agent did (a timeout included), while the device is
+                # still this job's: CI's "Watch link evidence" step
+                evidence_saved = _watch_evidence(job, rd, env)
             lock.__exit__(None, None, None)
             if started:
                 D.stop(target)
@@ -560,6 +565,11 @@ def run_job(job: Job) -> None:
         # the later stages still run (continue-on-error, as in CI), and the job then reads failed
         job.stage("agent", "passed" if arc == 0 else "failed")
         agent_failed = arc != 0
+
+    if rd and not evidence_saved and not job.cancelled and read_json(rd / "run.json", {}).get("watch"):
+        # no agent ran (it was off, or the e2e stage failed after the watch was set up)
+        _watch_evidence(job, rd, env)
+        _render(job, rd)
 
     if inp.get("pump") == "faketandem":
         # the pump's side of the run (state, history, request log, log) into the run, as in CI
@@ -597,6 +607,18 @@ def run_job(job: Job) -> None:
     job.update(status="failed" if agent_failed else (meta or {}).get("status") or ("passed" if rc == 0 else "failed"))
     if inp["post_comment"] and rd and job.data.get("pr"):
         post_comment(job, None)
+
+
+def _watch_evidence(job: Job, rd: Path, env: dict) -> bool:
+    """`watch evidence`: the phone-watch link's evidence into the run's watch-link/ and whether the link dropped
+    (harness/watchlink.py). Never fails the job; returns whether it ran."""
+    rc, out = job.sh(["./trio-test-harness", "watch", "evidence", "--run", str(rd)], env, timeout=900)
+    link = next((l for l in out.splitlines() if l.startswith("link: ")), "")
+    if rc != 0:
+        job.note("the watch link's evidence was not saved (see the log)")
+    elif link.startswith(("link: LOST", "link: NEVER")):
+        job.note(f"environment problem, not the PR's: {link}")
+    return rc != -1
 
 
 def _render(job: Job, rd: Path) -> None:
