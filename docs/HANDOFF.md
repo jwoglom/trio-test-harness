@@ -160,7 +160,12 @@ macOS iPhone Mirroring using phone-harness; driver written and window capture ve
   The agent checks the link with `th watch status` (its `link:` line) or `th watch link`, records it once (`--record`),
   marks the watch steps it could not do (`--blocked`) and goes on with the phone (`ci/agent-watch.md`). Detection reads
   Trio's lines (both wordings), wcd's line, and the pair and install state; Loop logs nothing about its session, so for
-  Loop it is wcd and the pair only. The process names come from the simulator runtimes' launchd plists
+  Loop it is wcd and the pair only. Lost (or never) needs a "gone": the phone's WCSession reporting isPaired or
+  isWatchAppInstalled false (Trio's lines whose guard is only those), wcd's empty app list, or the pair or Watch app
+  gone. Reachability false, dropped replies (`sendAcknowledgment`'s guard is isReachable alone; #1648 itself changes
+  that path) and older Trio's "Skipping setupWatchState - No Watch is paired or app not installed" (its guard also has
+  isReachable) are only downs: shown as evidence, never a lost link by themselves. `TRIO_PATTERNS` names the guard
+  behind each line. The process names come from the simulator runtimes' launchd plists
   (`System/Library/LaunchDaemons`, and on the phone `NanoLaunchDaemons`) and wcd's binary. **Unverified on a real
   run**: the subsystem com.apple.wcd (read from WatchConnectivity's strings), how wcd words `isPaired`, how long `log
   show` takes on the workers, and whether `simctl get_app_container` works from the agent's sandbox (it reads as

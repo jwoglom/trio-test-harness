@@ -18,8 +18,12 @@ Detection (`decide`) reads events in time order:
            up        "Watch reachable: true", "Watch session activated, state 2, reachable: true"
            down      "Watch reachable: false", "... reachable: false", "Watch state skipped: session not activated"
            gone      "Watch state skipped: no watch paired or app not installed", "No watch paired",
-                     "Trio watch app not installed"
-           ack       "Watch not reachable, acknowledgment not sent" (a reply to the watch dropped)
+                     "Trio watch app not installed" (older: "No Watch is paired", "Trio Watch app is"): the phone's
+                     WCSession says isPaired or isWatchAppInstalled is false
+           ack       "Watch not reachable, acknowledgment not sent" (a reply to the watch dropped; its guard is
+                     isReachable alone, so it is a down, shown as evidence, never a lost link by itself)
+           Older Trio's "Skipping setupWatchState - No Watch is paired or app not installed" is a down: its guard
+           also has isReachable. TRIO_PATTERNS says which guard is behind each line.
            inbound   "Watch requested ..." (the watch's request arrived)
            Loop's WatchDataManager logs nothing about its session (it returns early in silence), so Loop has no app
            events; its link is read from wcd and the pair alone.
@@ -28,9 +32,11 @@ Detection (`decide`) reads events in time order:
            issue. Only `th watch evidence` and `th watch link --system-log` read it (`log show` takes 20 s to minutes).
   pair     `simctl list pairs` and whether the Watch app is on the watch, at the start of the run and now: a pair that
            was connected and is not (both simulators booted), or a Watch app that is gone, is gone.
-The link is "lost" when, after the last up, there is a gone, or two dropped replies; "never" when there is such
-evidence and no up at all (the phone never linked the Watch app in this run); "ok" when the last word is an up or only
-soft downs (reachability is false whenever the Watch app is not in front, so that alone is no drop); else "unknown".
+The link is "lost" when, after the last up, there is a gone (from the app, wcd or the pair); "never" when there is a
+gone and no up at all (the phone never linked the Watch app in this run); "ok" when the last word is an up or only soft
+downs, dropped replies included (reachability is false whenever the Watch app is not in front, and a change under test
+may break the reply path itself, which must not read as the environment's); else "unknown". Soft downs after the last
+up are listed in `soft`, and dropped replies also in a lost link's reason and evidence.
 A pair snapshot counts as up only for an app that logs nothing itself, since simctl kept showing the pair connected
 through the HANDOFF issue. Drops that came back between two ups are kept as `drops`, not as a lost link.
 
@@ -75,7 +81,6 @@ UP, DOWN, GONE, ACK, INBOUND = "up", "down", "gone", "ack-dropped", "inbound"
 LOST, NEVER, OK, UNKNOWN = "lost", "never", "ok", "unknown"
 PROBLEM_STATES = (LOST, NEVER)
 STEP_LOST, STEP_NEVER, STEP_BLOCKED = "watch-link-lost", "watch-link-never", "blocked-by-environment"
-ACKS_FOR_LOST = 2               # dropped replies after the last up that make a lost link without a "gone" line
 DIR_NAME = "watch-link"
 MAX_BYTES = 2_000_000           # per evidence file
 LOG_TIMEOUT = 300               # seconds for one simulator's `log show`
@@ -85,19 +90,30 @@ WATCH_PROCESSES = ("wcd", "ids_simd", "nanoregistryd")
 WC_SUBSYSTEM = "com.apple.wcd"
 APP_CATEGORIES = ("Watch", "watchManager", "WatchDataManager")
 
-# Trio's phone side, both wordings (current: category Watch; older: watchManager, with emoji). The Watch app's own
-# lines (categories Watch/…: "Phone reachable: true") are left out before these are tried.
+# Trio's phone side, both wordings (current, PR #1648's head included: category Watch; older: watchManager, with
+# emoji), matched on the message alone. Each kind follows the guard in front of its log call in AppleWatchManager.swift:
+#   gone  current  "Watch state skipped: no watch paired or app not installed"  setupWatchState: isPaired, isWatchAppInstalled
+#         current  "No watch paired" / "Trio watch app not installed"           buildWatchStatePayload: isPaired / isWatchAppInstalled
+#         older    "⌚️❌ No Watch is paired" / "⌚️❌ Trio Watch app is" (sic)     sendDataToWatch: isPaired / isWatchAppInstalled
+#   down  older    "⌚️❌ Skipping setupWatchState - No Watch is paired or app not installed": its guard also has isReachable,
+#                  so it fires whenever the Watch app is not in front; and every reachability false, a session not
+#                  activated, a failed activation
+#   ack   both     "Watch not reachable, acknowledgment not sent" / "⌚️ Watch not reachable for acknowledgment":
+#                  sendAcknowledgment's guard is isReachable alone, so a dropped reply is a down too, never a gone
+#   up    both     reachability true (sessionReachabilityDidChange, and after activation)
+# "Watch session set up, paired: false" (older: "Phone session setup - isPaired: false") is read before activation
+# completes, when isPaired is not yet valid, so it is no event. The Watch app's own lines (categories Watch/…: "Phone
+# reachable: true") are left out before these are tried.
 TRIO_PATTERNS = (
-    (GONE, re.compile(r"Watch state skipped: no watch paired or app not installed|No watch paired\b|Trio watch app not "
-                      r"installed|Skipping setupWatchState - No Watch is paired or app not installed|No Watch is paired",
-                      re.I)),
+    (GONE, re.compile(r"^Watch state skipped: no watch paired or app not installed$|^\W*No watch paired\s*$|^\W*No "
+                      r"Watch is paired\s*$|^\W*Trio watch app not installed\s*$|^\W*Trio Watch app is\s*$", re.I)),
     (ACK, re.compile(r"Watch not reachable, acknowledgment not sent|Watch not reachable for acknowledgment")),
     (UP, re.compile(r"Watch reachable: true|Watch session activated, state \d+, reachable: true|Phone reachability "
                     r"changed: true|Phone isReachable after activation: true")),
     (DOWN, re.compile(r"Watch reachable: false|Watch session activated, state \d+, reachable: false|Phone reachability "
                       r"changed: false|Phone isReachable after activation: false|Watch session activation failed|Phone "
                       r"session activation failed|Watch state skipped: session not activated|Skipping setupWatchState - "
-                      r"Watch session not activated")),
+                      r"Watch session not activated|Skipping setupWatchState - No Watch is paired or app not installed")),
     (INBOUND, re.compile(r"Watch requested |Received .{1,60} from watch|from watch:", re.I)),
 )
 WATCH_SIDE = re.compile(r"\[Watch/[^\]]*\]")
@@ -128,18 +144,20 @@ def app_events(text: str | None, app: str = "trio") -> list[Event]:
     for when, _lvl, entry in _entries(text):
         if when is None or WATCH_SIDE.search(entry):
             continue
+        msg = _message(entry)
         for kind, pat in TRIO_PATTERNS:
-            if pat.search(entry):
-                out.append(Event(when, kind, "app", _message(entry)))
+            if pat.search(msg):
+                out.append(Event(when, kind, "app", msg))
                 break
     return out
 
 
 def _message(entry: str) -> str:
-    """An app log entry's message: what follows the last ` - ` of its `file - function - line - message` frame."""
+    """An app log entry's message: what follows its `file - function - line - ` frame (a message can hold " - "
+    itself: "Skipping setupWatchState - No Watch is paired ...")."""
     first = entry.splitlines()[0]
-    parts = first.split(" - ")
-    return parts[-1].strip() if len(parts) >= 4 else first
+    parts = first.split(" - ", 3)
+    return parts[3].strip() if len(parts) == 4 else first
 
 
 def wcd_events(entries: list[dict], bundle_id: str | None = None) -> list[Event]:
@@ -216,36 +234,36 @@ def decide(events: list[Event], *, checked_at: dt.datetime | None = None) -> dic
     ups = [i for i, e in enumerate(evs) if e.kind == UP and (e.source != "pair" or not strong)]
     last_up = ups[-1] if ups else None
     tail = evs[last_up + 1:] if last_up is not None else evs
-    gone = [e for e in tail if e.kind == GONE]
+    gone = [e for e in tail if e.kind == GONE]     # only a gone makes a lost link (module docstring)
     acks = [e for e in tail if e.kind == ACK]
-    hard = gone + (acks if len(acks) >= ACKS_FOR_LOST else [])
+    soft = [e for e in tail if e.kind in (DOWN, ACK)]
     res: dict = {"state": UNKNOWN, "lost_at": None, "last_ok": None, "confirmed_at": None, "reason": "",
-                 "drops": _drops(evs, ups), "evidence": [],
+                 "drops": _drops(evs, ups), "evidence": [], "soft": [e.line() for e in soft][-10:],
                  "checked_at": (checked_at or dt.datetime.now().astimezone()).isoformat(timespec="seconds"),
                  "events": len(evs)}
-    if hard:
+    if gone:
         bad = next(i for i, e in enumerate(evs) if (last_up is None or i > last_up) and e.kind in (DOWN, GONE, ACK))
         first_bad = evs[bad]
-        confirmed = min(hard, key=lambda e: e.t)
+        confirmed = min(gone, key=lambda e: e.t)
         res["state"] = LOST if last_up is not None else NEVER
         res["confirmed_at"] = confirmed.t.isoformat(timespec="seconds")
         if last_up is not None:
             res["lost_at"] = first_bad.t.isoformat(timespec="seconds")
             ok = [e for e in evs[:bad] if e.kind in (UP, INBOUND)]
             res["last_ok"] = (ok[-1] if ok else evs[last_up]).t.isoformat(timespec="seconds")
-        res["reason"] = _reason(gone, acks if len(acks) >= ACKS_FOR_LOST else [],
-                                any(e.kind == INBOUND for e in tail))
+        res["reason"] = _reason(gone, acks, any(e.kind == INBOUND for e in tail))
         picks: list[Event] = []
-        for e in ([evs[last_up]] if last_up is not None else []) + [first_bad] + _firsts(hard) + [tail[-1]]:
+        for e in ([evs[last_up]] if last_up is not None else []) + [first_bad] + _firsts(gone + acks) + [tail[-1]]:
             if all(e is not p for p in picks):
                 picks.append(e)
         res["evidence"] = [e.line() for e in sorted(picks, key=lambda e: e.t)][:10]
     elif last_up is not None:
         res["state"] = OK
         res["last_ok"] = evs[last_up].t.isoformat(timespec="seconds")
-        soft = [e for e in tail if e.kind in (DOWN, ACK)]
-        res["reason"] = "the link was up" + (f"; since {soft[0].t:%H:%M:%S} the Watch app is not reachable "
-                                             "(not in front), which alone is no drop" if soft else "")
+        res["reason"] = "the link was up" + (
+            f"; since {soft[0].t:%H:%M:%S} the Watch app is not reachable (not in front)"
+            + (f" and the phone dropped {len(acks)} replies to the watch" if acks else "")
+            + ", which alone is no drop: only a lost paired watch or Watch app is" if soft else "")
         res["evidence"] = [e.line() for e in [evs[last_up]] + soft[-2:]]
     else:
         res["reason"] = ("no sign of the link either way" if not evs else
@@ -286,8 +304,8 @@ def _reason(gone: list[Event], acks: list[Event], inbound: bool) -> str:
     for e in gone:
         if e.source == "pair":
             parts.append(e.text)
-    if acks:
-        parts.append(f"the phone dropped {len(acks)} replies to the watch"
+    if acks:        # supporting evidence only: a reply is dropped whenever the watch is not reachable
+        parts.append(f"the phone also dropped {len(acks)} replies to the watch"
                      + (" while the watch's requests still arrived" if inbound else ""))
     return "; ".join(dict.fromkeys(parts))
 

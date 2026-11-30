@@ -16,8 +16,10 @@ the test environment, not of the PR, and relaunching the apps does not bring it 
 checks it in a few seconds: its `link:` line says `ok`, `LOST at <time>`, `NEVER established` or `unknown`. Run it
 before the first watch step, and again whenever the watch stops getting the phone's data or answers (a request that
 never confirms, "phone unreachable", the watch's data going stale). With Loop, which logs nothing about the link, use
-`./trio-test-harness watch link --system-log` instead (it reads the phone's system log: up to a few minutes). When it
-says LOST or NEVER:
+`./trio-test-harness watch link --system-log` instead (it reads the phone's system log: up to a few minutes). Only a
+phone that no longer sees a paired watch with the Watch app installed makes LOST: unreachability and dropped replies
+alone do not, since they also happen when the Watch app is not in front, and a reply the phone fails to send while the
+link reads `ok` may be the change under test, so report that as a finding. When it says LOST or NEVER:
 1. Record it, once: `./trio-test-harness watch link --record` (the time and the evidence go into the run; a second
    call adds no step).
 2. Stop the watch steps. Do not relaunch the Watch app, the phone app or either simulator to get the link back, and do

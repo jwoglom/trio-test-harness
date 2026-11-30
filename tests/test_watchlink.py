@@ -73,7 +73,7 @@ class Detection(unittest.TestCase):
         self.assertEqual(WL._time(res["last_ok"]), at("13:55:10"), "the watch's last request that went through")
         self.assertEqual(WL._time(res["confirmed_at"]), at("14:03:41"))
         self.assertIn("isWatchAppInstalled", res["reason"])
-        self.assertIn("dropped 2 replies to the watch while the watch's requests still arrived", res["reason"])
+        self.assertIn("also dropped 2 replies to the watch while the watch's requests still arrived", res["reason"])
         self.assertTrue(any("Watch state skipped" in e for e in res["evidence"]))
         self.assertFalse(any("Phone reachable" in e for e in res["evidence"]), "the Watch app's own lines are not the phone's")
         self.assertIn("LOST at 14:02:11", WL.summary_line(res))
@@ -90,13 +90,40 @@ class Detection(unittest.TestCase):
         self.assertEqual(WL._time(res["last_ok"]), at("13:52:40"))
         self.assertEqual(res["drops"], [])
 
-    def test_older_trio_wording(self):
+    def test_the_pr_1648_runs_sequence_is_still_lost_and_rests_on_the_gone_line(self):
+        self.assertEqual(WL.decide(events(WORKING_THEN_LOST))["state"], WL.LOST)
+        no_acks = [l for l in WORKING_THEN_LOST if "acknowledgment" not in l]
+        self.assertEqual(WL.decide(events(no_acks))["state"], WL.LOST, "the gone line alone makes it")
+        no_gone = [l for l in WORKING_THEN_LOST if "Watch state skipped" not in l]
+        self.assertEqual(WL.decide(events(no_gone))["state"], WL.OK, "dropped replies alone do not")
+
+    def test_older_trio_skip_line_after_an_up_is_ok(self):
+        # its guard has isReachable too (`isPaired, isReachable, isWatchAppInstalled`): the Watch app not in front
         lines = [old_trio("10:00:00", "📱 Phone isReachable after activation: true"),
                  old_trio("10:05:00", "📱 Phone reachability changed: false"),
-                 old_trio("10:05:30", "⌚️❌ Skipping setupWatchState - No Watch is paired or app not installed")]
-        res = WL.decide(WL.app_events("\n".join(lines)))
-        self.assertEqual(res["state"], WL.LOST)
-        self.assertEqual(res["lost_at"][11:19], "10:05:00")
+                 old_trio("10:05:30", "⌚️❌ Skipping setupWatchState - No Watch is paired or app not installed"),
+                 old_trio("10:06:00", "⌚️ Watch not reachable for acknowledgment")]
+        evs = WL.app_events("\n".join(lines))
+        self.assertEqual([e.kind for e in evs], [WL.UP, WL.DOWN, WL.DOWN, WL.ACK])
+        self.assertEqual(evs[2].text, "⌚️❌ Skipping setupWatchState - No Watch is paired or app not installed")
+        res = WL.decide(evs)
+        self.assertEqual(res["state"], WL.OK)
+        self.assertEqual(len(res["soft"]), 3)
+
+    def test_older_trio_gone_lines(self):
+        # sendDataToWatch's guards: isPaired, then isWatchAppInstalled (whose message is cut short in that Trio)
+        for gone in ("⌚️❌ No Watch is paired", "⌚️❌ Trio Watch app is"):
+            lines = [old_trio("10:00:00", "📱 Phone isReachable after activation: true"),
+                     old_trio("10:05:00", "📱 Phone reachability changed: false"), old_trio("10:05:30", gone)]
+            res = WL.decide(WL.app_events("\n".join(lines)))
+            self.assertEqual((res["state"], res["lost_at"][11:19]), (WL.LOST, "10:05:00"), gone)
+
+    def test_current_trio_gone_lines(self):
+        for gone in ("No watch paired", "Trio watch app not installed",
+                     "Watch state skipped: no watch paired or app not installed"):
+            self.assertEqual(events([trio("10:00:00", gone)])[0].kind, WL.GONE, gone)
+        self.assertEqual(events([trio("10:00:00", "Watch session set up, paired: false")]), [],
+                         "isPaired is read before activation there")
 
     def test_a_new_pairs_first_launch_then_linked_is_fine(self):
         # the phone links its apps seconds after the first launch, which finds no watch; the relaunch does
@@ -114,12 +141,25 @@ class Detection(unittest.TestCase):
         self.assertEqual(len(res["drops"]), 1)
         self.assertEqual(res["drops"][0]["from"][11:19], "13:51:00")
 
-    def test_one_dropped_reply_alone_is_not_a_lost_link(self):
+    def test_dropped_replies_alone_after_an_up_are_ok_and_soft(self):
+        # sendAcknowledgment's guard is isReachable alone, and a PR may break the reply path itself
         lines = ALL_FINE[:1] + [trio("13:51:00", "Watch requested bolus of 0.1 U"),
-                                trio("13:51:09", "Watch not reachable, acknowledgment not sent")]
-        self.assertEqual(WL.decide(events(lines))["state"], WL.OK)
-        lines.append(trio("13:52:09", "Watch not reachable, acknowledgment not sent"))
-        self.assertEqual(WL.decide(events(lines))["state"], WL.LOST, "two are")
+                                trio("13:51:09", "Watch not reachable, acknowledgment not sent"),
+                                trio("13:52:00", "Watch requested bolus of 0.2 U"),
+                                trio("13:52:09", "Watch not reachable, acknowledgment not sent"),
+                                trio("13:53:09", "Watch not reachable, acknowledgment not sent")]
+        res = WL.decide(events(lines))
+        self.assertEqual(res["state"], WL.OK)
+        self.assertEqual(res["soft"], ["13:51:09 app: Watch not reachable, acknowledgment not sent",
+                                       "13:52:09 app: Watch not reachable, acknowledgment not sent",
+                                       "13:53:09 app: Watch not reachable, acknowledgment not sent"])
+        self.assertIn("dropped 3 replies", res["reason"])
+        self.assertIn("which alone is no drop", res["reason"])
+
+    def test_dropped_replies_without_any_up_are_not_never(self):
+        lines = [trio("13:51:09", "Watch not reachable, acknowledgment not sent"),
+                 trio("13:52:09", "Watch not reachable, acknowledgment not sent")]
+        self.assertEqual(WL.decide(events(lines))["state"], WL.UNKNOWN)
 
     def test_loop_logs_nothing_so_its_log_gives_no_events(self):
         self.assertEqual(events(WORKING_THEN_LOST, app="loop"), [])
