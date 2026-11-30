@@ -566,7 +566,11 @@ def run_job(job: Job) -> None:
         job.stage("agent", "passed" if arc == 0 else "failed")
         agent_failed = arc != 0
 
-    if rd and not evidence_saved and not job.cancelled and read_json(rd / "run.json", {}).get("watch"):
+    try:
+        uses_watch = bool(rd and (read_json(rd / "run.json", {}) or {}).get("watch"))
+    except (OSError, ValueError):
+        uses_watch = False
+    if uses_watch and not evidence_saved and not job.cancelled:
         # no agent ran (it was off, or the e2e stage failed after the watch was set up)
         _watch_evidence(job, rd, env)
         _render(job, rd)

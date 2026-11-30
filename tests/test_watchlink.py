@@ -473,6 +473,22 @@ class WatchStatus(unittest.TestCase):
         self.assertIn("link: LOST", out)
 
 
+class EvidenceCommand(unittest.TestCase):
+    def test_skips_runs_without_the_watch_or_that_never_launched_it(self):
+        from tests.support import th
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Run(Path(tmp) / "run")
+            for meta, said in (({"watch": False}, "did not use the watch"),
+                               ({"watch": True, "status": "failed"}, "failed before it launched the watch")):
+                run.meta_path.write_text(json.dumps(meta))
+                with mock.patch.object(WL, "collect") as collect, mock.patch.dict(os.environ, {}, clear=False):
+                    os.environ.pop("TH_JOB_AGENT", None)
+                    rc, out, _ = th("watch", "evidence", "--run", str(run.path))
+                self.assertEqual(rc, 0)
+                self.assertIn(said, out)
+                collect.assert_not_called()
+
+
 def WL_error(msg):
     from harness.util import HarnessError
     return HarnessError(msg)

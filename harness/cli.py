@@ -1178,6 +1178,9 @@ def cmd_watch(args):
         if not r.meta.get("watch"):
             print("this run did not use the watch: no watch link evidence")
             return 0
+        if r.meta.get("status") == "failed" and not (r.path / WL.DIR_NAME / "pair-start.json").exists():
+            print("this run failed before it launched the watch: no watch link evidence")
+            return 0
         res = WL.collect(r)
         print(WL.summary_line(res))
         for line in res.get("evidence") or []:
