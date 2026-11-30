@@ -39,12 +39,12 @@ def headline(meta: dict, steps: list[dict]) -> str:
         return "the phone–watch link was lost"
 
 
-def qualify(label: str, env: list[str]) -> str:
+def qualify(label: str, env: list[str], meta: dict, steps: list[dict]) -> str:
     try:
         from harness.watchlink import qualify_verdict
-        return qualify_verdict(label, env)
+        return qualify_verdict(label, meta, steps)
     except Exception:  # noqa: BLE001
-        return f"{label} (for what ran: environment problem)" if env else label
+        return f"{label} (for what ran: an environment problem)" if env else label
 # run.json's "app" (harness/apps.py); runs from before Loop support are Trio's
 APP = {"trio": ("Trio", "Trio"), "loop": ("Loop", "LoopWorkspace")}
 
@@ -112,7 +112,7 @@ def main(argv=None) -> int:
     if hl_path.exists():
         try:
             hl = json.loads(hl_path.read_text())
-            label = qualify(VERDICTS[hl["verdict"]], env) if hl.get("verdict") in VERDICTS else "Highlights"
+            label = qualify(VERDICTS[hl["verdict"]], env, meta, steps) if hl.get("verdict") in VERDICTS else "Highlights"
             picks = ", ".join(h.get("screenshot", "").split("/")[-1] for h in hl.get("highlights", []))
             out += ["", f"### Review: {label}", "", hl.get("summary", ""), "", f"<sub>Chosen screenshots: {picks}</sub>"]
         except ValueError:

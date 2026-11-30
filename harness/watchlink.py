@@ -453,9 +453,11 @@ def environment_notes(meta: dict, steps: list[dict]) -> list[str]:
     return notes
 
 
-def qualify_verdict(label: str, notes: list[str]) -> str:
-    """The reviewer's verdict label, marked partial when the environment failed part of the run."""
-    return f"{label} (for what ran: the watch link dropped, an environment problem)" if notes else label
+def qualify_verdict(label: str, meta: dict, steps: list[dict]) -> str:
+    """The reviewer's verdict label, marked partial, in the words of `environment_headline`, when the environment
+    failed part of the run."""
+    headline = environment_headline(meta, steps)
+    return f"{label} (for what ran: {headline}, an environment problem)" if headline else label
 
 
 # ---------------- the devices (simctl; outside or inside a job's sandbox) -----------------

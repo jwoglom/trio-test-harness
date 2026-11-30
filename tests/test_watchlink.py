@@ -312,6 +312,21 @@ class InTheRun(unittest.TestCase):
         self.assertIn("Works as expected (for what ran", md)
         self.assertNotIn("#### ✅ Works as expected\n", md)
 
+    def test_the_verdict_label_follows_the_state(self):
+        label = "✅ Works as expected"
+        self.assertEqual(WL.qualify_verdict(label, self.run.meta, self.run.steps()), label)
+        WL.record(self.run, self.lost)
+        self.assertEqual(WL.qualify_verdict(label, self.run.meta, self.run.steps()),
+                         "✅ Works as expected (for what ran: the phone–watch link dropped at 14:02:11, an environment problem)")
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Run(Path(tmp) / "run")
+            run.meta_path.write_text(json.dumps({"name": "x"}))
+            WL.record(run, WL.decide(events(NEVER_PAIRED)))
+            got = WL.qualify_verdict(label, run.meta, run.steps())
+        self.assertEqual(got, "✅ Works as expected (for what ran: the phone and the watch were never linked, an "
+                              "environment problem)")
+        self.assertNotIn("dropped", got)
+
     def test_the_agents_record_stands_when_the_end_check_no_longer_sees_it(self):
         WL.record(self.run, self.lost)
         self.run.update_meta(watch_link={**WL.decide(events(ALL_FINE)), "by": "end-of-run"})
