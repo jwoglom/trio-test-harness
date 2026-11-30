@@ -1,6 +1,7 @@
 """The phone↔watch link check (harness/watchlink.py): detection from log lines, redaction, and how a lost link shows
 in the run, the report and the job summary. No simulator: every input is text."""
 import datetime as dt
+import importlib.util
 import json
 import os
 import tempfile
@@ -9,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from harness import watchlink as WL
-from harness.report import Run
+from harness.report import Run, render_html, render_markdown
 
 TZ = "-0500"
 
@@ -222,6 +223,9 @@ class Bounded(unittest.TestCase):
         self.assertEqual(WL.bounded(lines[:3], times[:3], None), lines[:3])
 
 
+_spec = importlib.util.spec_from_file_location("summary", Path(__file__).resolve().parents[1] / "ci" / "summary.py")
+SUMMARY = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(SUMMARY)
 
 
 class InTheRun(unittest.TestCase):
@@ -256,11 +260,50 @@ class InTheRun(unittest.TestCase):
         self.assertIsNone(WL.record(self.run, WL.decide(events(ALL_FINE))))
         self.assertEqual(WL.environment_notes(self.run.meta, self.run.steps()), [])
 
+    def test_notes_and_the_verdict(self):
+        WL.record(self.run, self.lost)
+        WL.record_blocked(self.run, "step 6: a bolus from the watch")
+        notes = WL.environment_notes(self.run.meta, self.run.steps())
+        self.assertIn("dropped at 14:02:11", notes[0])
+        self.assertIn("not of the change under test", notes[0])
+        self.assertIn("step 6: a bolus from the watch", notes[1])
+        md, _ = render_markdown(self.run)
+        self.assertIn("Environment problem", md)
+        self.assertIn("Works as expected (for what ran", md)
+        self.assertNotIn("#### ✅ Works as expected\n", md)
+
     def test_the_agents_record_stands_when_the_end_check_no_longer_sees_it(self):
         WL.record(self.run, self.lost)
         self.run.update_meta(watch_link={**WL.decide(events(ALL_FINE)), "by": "end-of-run"})
         self.assertIn("dropped at 14:02:11", WL.environment_notes(self.run.meta, self.run.steps())[0])
 
+    def test_report_html(self):
+        WL.record(self.run, self.lost)
+        page = render_html(self.run).read_text()
+        self.assertIn("Environment problem", page)
+        self.assertIn("dropped at 14:02:11", page)
+        self.assertIn("for what ran", page)
+
+    def test_job_summary(self):
+        WL.record(self.run, self.lost)
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            SUMMARY.main([str(self.run.path)])
+        text = out.getvalue()
+        self.assertIn("**Environment:** ⚠️", text)
+        self.assertIn("### ⚠️ Environment problem", text)
+        self.assertIn("Review: ✅ Works as expected (for what ran", text)
+
+    def test_job_summary_without_a_problem(self):
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            SUMMARY.main([str(self.run.path)])
+        self.assertNotIn("Environment", out.getvalue())
+        self.assertIn("Review: ✅ Works as expected\n", out.getvalue())
 
 
 PHONE, WATCH, PAIR = Redaction.PHONE, Redaction.WATCH, Redaction.PAIR

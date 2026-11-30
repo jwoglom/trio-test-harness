@@ -14,6 +14,37 @@ import sys
 from pathlib import Path
 
 ICON = {"passed": "✅", "failed": "❌", "partial": "⚠️", "running": "⏳"}
+VERDICTS = {"works": "✅ Works as expected", "broken": "❌ Not working as expected", "inconclusive": "🟡 Inconclusive"}
+
+
+def environment_notes(meta: dict, steps: list[dict]) -> list[str]:
+    """The run's environment problem (a lost phone–watch link), from harness/watchlink.py: stdlib only, so this
+    script still runs on the runner's own python3."""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        from harness.watchlink import environment_notes as notes
+        return notes(meta, steps)
+    except Exception as e:  # noqa: BLE001 - the summary is written without it
+        wl = meta.get("watch_link") or {}
+        if wl.get("state") in ("lost", "never"):
+            return [f"The phone–watch link was {wl['state']}: {wl.get('reason', '')} (details not read: {e})."]
+        return []
+
+
+def headline(meta: dict, steps: list[dict]) -> str:
+    try:
+        from harness.watchlink import environment_headline
+        return environment_headline(meta, steps) or "an environment problem"
+    except Exception:  # noqa: BLE001
+        return "the phone–watch link was lost"
+
+
+def qualify(label: str, env: list[str]) -> str:
+    try:
+        from harness.watchlink import qualify_verdict
+        return qualify_verdict(label, env)
+    except Exception:  # noqa: BLE001
+        return f"{label} (for what ran: environment problem)" if env else label
 # run.json's "app" (harness/apps.py); runs from before Loop support are Trio's
 APP = {"trio": ("Trio", "Trio"), "loop": ("Loop", "LoopWorkspace")}
 
@@ -38,6 +69,18 @@ def main(argv=None) -> int:
     out.append(f"## {ICON.get(status, '')} {meta.get('title') or meta.get('name')}")
     out.append("")
     out.append(f"- **Status:** {status}" + (f": {meta['summary']}" if meta.get("summary") else ""))
+    steps = []
+    if (run / "steps.jsonl").exists():
+        for line in (run / "steps.jsonl").read_text().splitlines():
+            try:
+                steps.append(json.loads(line))
+            except ValueError:
+                pass
+    env = environment_notes(meta, steps)
+    if env:
+        # apart from the PR's verdict (harness/watchlink.py)
+        out.append(f"- **Environment:** ⚠️ {headline(meta, steps)}: a failure of the test environment, not of the "
+                   "change under test (below)")
     if meta.get("pr_url"):
         out.append(f"- **PR:** {meta['pr_url']}")
     build = meta.get("build") or {}
@@ -56,13 +99,8 @@ def main(argv=None) -> int:
     if isinstance(subs, dict) and subs:
         out.append("- **Submodules:** " + ", ".join(f"{k} `{str(v)[:12]}`" for k, v in sorted(subs.items())))
 
-    steps = []
-    if (run / "steps.jsonl").exists():
-        for line in (run / "steps.jsonl").read_text().splitlines():
-            try:
-                steps.append(json.loads(line))
-            except ValueError:
-                pass
+    if env:
+        out += ["", "### ⚠️ Environment problem (not the change under test)", ""] + [f"- {n}" for n in env]
     if steps:
         out += ["", "| # | Time | Step | Note |", "|---|---|---|---|"]
         for i, s in enumerate(steps, 1):
@@ -74,8 +112,7 @@ def main(argv=None) -> int:
     if hl_path.exists():
         try:
             hl = json.loads(hl_path.read_text())
-            label = {"works": "✅ Works as expected", "broken": "❌ Not working as expected",
-                     "inconclusive": "🟡 Inconclusive"}.get(hl.get("verdict"), "Highlights")
+            label = qualify(VERDICTS[hl["verdict"]], env) if hl.get("verdict") in VERDICTS else "Highlights"
             picks = ", ".join(h.get("screenshot", "").split("/")[-1] for h in hl.get("highlights", []))
             out += ["", f"### Review: {label}", "", hl.get("summary", ""), "", f"<sub>Chosen screenshots: {picks}</sub>"]
         except ValueError:
