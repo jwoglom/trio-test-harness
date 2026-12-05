@@ -119,7 +119,7 @@ on:
       xcode:
         description: "Xcode"
         type: choice
-        options: ["26.2"]
+        options: ["26.2", "27.0"]
         default: "26.2"
 
   # For the workflow of one app and pump: the same inputs, in the types a called workflow takes (no choice). What a
