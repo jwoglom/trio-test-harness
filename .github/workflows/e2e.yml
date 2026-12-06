@@ -253,6 +253,9 @@ jobs:
       IN_PUMP_SCENARIO: ${{ inputs.pump_scenario }}
       IN_PUMP_SCENARIOS: ${{ inputs.pump_scenarios }}
       IN_AGENT_MINUTES: ${{ inputs.agent_minutes }}
+      # After its agent_minutes an agent pass is told, after every tool call, to wrap up (ci/agent-deadline.py), and
+      # this many minutes later it is stopped; harness/webui.py has the same (AGENT_GRACE_MINUTES).
+      AGENT_GRACE_MINUTES: 5
       IN_FAKETANDEM_REF: ${{ inputs.faketandem_ref }}
       IN_POD_REF: ${{ inputs.pod_ref }}
       IN_WATCH_MODEL: ${{ inputs.watch_model || 'default' }}
@@ -336,10 +339,12 @@ jobs:
           ./trio-test-e2e "${args[@]}" || rc=$?
           run_dir=$(cat runs/.current 2>/dev/null || true)
           echo "run_dir=$run_dir" >> "$GITHUB_OUTPUT"
-          # one agent pass per pump scenario, and 15 minutes to prepare each after the first (harness/rounds.py)
+          # one agent pass per pump scenario, each with its wrap-up time, 15 minutes to prepare each after the first
+          # (harness/rounds.py), and 3 for the step's own work before and after (daemons, crash reports, the report):
+          # the agent's hard stop, not this, ends a pass that runs over
           rounds=$([ -n "$run_dir" ] && ./trio-test-harness rounds count --run "$run_dir" 2>/dev/null || echo 1)
           echo "rounds=$rounds" >> "$GITHUB_OUTPUT"
-          echo "agent_timeout=$(( rounds * IN_AGENT_MINUTES + (rounds - 1) * 15 ))" >> "$GITHUB_OUTPUT"
+          echo "agent_timeout=$(( rounds * (IN_AGENT_MINUTES + AGENT_GRACE_MINUTES) + (rounds - 1) * 15 + 3 ))" >> "$GITHUB_OUTPUT"
           exit $rc
 
       # No GitHub token here: the agent only drives the simulator through the harness.
@@ -388,7 +393,8 @@ jobs:
             RUN_DIR="$RUN_DIR" SMOKE="$smoke_note" EXTRA="$extra" PROMPT_FILE="$prompt_file" .venv/bin/python -c '
           import os, pathlib
           t = pathlib.Path(os.environ["PROMPT_FILE"]).read_text()
-          print(t.format(run_dir=os.environ["RUN_DIR"], smoke_note=os.environ["SMOKE"], extra=os.environ["EXTRA"]))'
+          print(t.format(run_dir=os.environ["RUN_DIR"], smoke_note=os.environ["SMOKE"], extra=os.environ["EXTRA"],
+                         minutes=os.environ["IN_AGENT_MINUTES"]))'
           }
           watch=$(RUN_DIR="$RUN_DIR" .venv/bin/python -c 'import json, os, pathlib; print(str(json.loads((pathlib.Path(os.environ["RUN_DIR"]) / "run.json").read_text()).get("watch", False)).lower())' || echo false)
           # stream-json + ci/agent-stream.py: live progress in this log (model, each tool call, notes),
@@ -408,8 +414,8 @@ jobs:
           fi
           # read by "Fail the job if the agent step failed": a failure before this line is the harness's, not the agent's
           echo "setup=ok" >> "$GITHUB_OUTPUT"
-          # One agent pass per pump scenario, each up to agent_minutes (perl's alarm: macOS has no timeout(1)). Between
-          # two, `rounds next` prepares the next scenario out here, where it can restart faketandem and reinstall the app.
+          # One agent pass per pump scenario, each of agent_minutes. Between two, `rounds next` prepares the next
+          # scenario out here, where it can restart faketandem and reinstall the app.
           failed=0
           for ((k = 1; k <= ROUNDS; k++)); do
             if [ "$k" -gt 1 ]; then
@@ -423,15 +429,30 @@ jobs:
             out="$RUN_DIR/agent-summary.md"
             [ "$ROUNDS" -gt 1 ] && out="$RUN_DIR/agent-summary-$k.md"
             prompt=$(build_prompt)
+            # The pass's time: from its deadline on, ci/agent-deadline.py (a hook) tells the agent after every tool call
+            # that time is up, and `th wait` ends there; at the hard stop perl's alarm ends the session (macOS has no
+            # timeout(1)). A session that answers in the wrap-up time passes; one stopped has no final answer.
+            start=$(date +%s)
+            deadline=$(( start + IN_AGENT_MINUTES * 60 ))
+            stop=$(( deadline + AGENT_GRACE_MINUTES * 60 ))
+            rc=0
             # TH_JOB_AGENT: nothing this agent runs may start another job (harness/jobguard.py, trio-test-ci)
-            if ! TH_JOB_AGENT=1 perl -e 'alarm shift; exec @ARGV or die "exec: $!"' "$(( IN_AGENT_MINUTES * 60 ))" \
+            TH_JOB_AGENT=1 TH_AGENT_DEADLINE=$deadline TH_AGENT_STOP=$stop \
+                perl -e 'alarm shift; exec @ARGV or die "exec: $!"' "$(( stop - start ))" \
                 claude -p "$prompt" --model "$CLAUDE_MODEL" --output-format stream-json --verbose \
                 --permission-mode dontAsk --permission-prompts none --settings "$RUNNER_TEMP/claude-settings.json" \
                 --append-system-prompt "$(cat ci/agent-limits.md)" \
                 --allowedTools "Bash(./trio-test-harness:*)" "Bash(./bin/th:*)" "Bash(sleep:*)" Read Glob Grep \
-                | python3 ci/agent-stream.py "$out"; then
-              echo "::warning title=Agent pass $k of $ROUNDS failed or ran out of time::see the agent step log"
+                | python3 ci/agent-stream.py "$out" || rc=$?
+            end=$(date +%s)
+            if [ "$rc" -ne 0 ] && [ "$end" -ge "$stop" ]; then
+              echo "::warning title=Agent pass $k of $ROUNDS ran out of time::still working ${AGENT_GRACE_MINUTES} min after its ${IN_AGENT_MINUTES} min were up, so it was stopped without a final answer"
               failed=1
+            elif [ "$rc" -ne 0 ]; then
+              echo "::warning title=Agent pass $k of $ROUNDS failed::the Claude session ended with an error; see the agent step log"
+              failed=1
+            elif [ "$end" -gt "$deadline" ]; then
+              echo "::notice title=Agent pass $k of $ROUNDS ran over::it gave its final answer $(( end - deadline )) s after its ${IN_AGENT_MINUTES} min, in the wrap-up time"
             fi
           done
           [ "$ROUNDS" -gt 1 ] && ./trio-test-harness rounds summaries --run "$RUN_DIR" >/dev/null || true

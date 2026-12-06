@@ -65,5 +65,10 @@ try to work around them.
 - `./trio-test-harness --help` and `<command> --help` show the syntax. `--target` may come before or after the
   command: `./trio-test-harness --target sim shot --name x`. Pipes, `grep` and `python3` are denied: use the
   commands' own `--field`, `--grep`, `--count` and `--type`, and `key NAME --count N` for repeated keys.
+- Time: when the minutes the prompt gives you are up, every tool result from then on carries a "TIME IS UP" note
+  with the time left before the session is stopped (a few minutes). Stop testing then: put back a setting you changed
+  if a step or two does it, record what is left with `./trio-test-harness run note "..."`, and give your final answer.
+  A session stopped before its final answer leaves the run with no findings. `wait` ends where your time is up, and
+  after that waits 10 s at most.
 - If something you need is denied, do not look for another way in. Record it with `./trio-test-harness run note "..."`
   and continue with what you can do.

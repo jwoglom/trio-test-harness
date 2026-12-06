@@ -1,4 +1,4 @@
-"""Write the Claude Code settings the CI agent runs under (sandbox + permissions), with this job's paths.
+"""Write the Claude Code settings the CI agent runs under (sandbox, permissions, the deadline hook), with this job's paths.
 
     python ci/claude-sandbox.py OUT.json [TARGET] [APP]   # TARGET: sim (default) or rooted-vnc (`th webui`)
                                                           # APP (trio | loop): the app the agent may change the data of
@@ -16,12 +16,17 @@ See https://code.claude.com/docs/en/sandboxing.
 from __future__ import annotations
 
 import json
+import shlex
 import sys
 from pathlib import Path
 
 HARNESS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HARNESS))
 from harness.config import daemon_socket  # noqa: E402  (the sockets' path is the harness's to choose)
+
+# After every tool call, once the pass's time is up (TH_AGENT_DEADLINE), tells the agent to wrap up; silent before it
+# and in a session with no deadline (ci/agent-deadline.py).
+DEADLINE_HOOK = f"{shlex.quote(sys.executable)} {shlex.quote(str(HARNESS / 'ci' / 'agent-deadline.py'))}"
 
 
 def temp_dirs() -> list[str]:
@@ -64,6 +69,9 @@ def settings(target: str = "sim", app: str | None = None) -> dict:
                         "deny": ["ScheduleWakeup", "Monitor", "CronCreate", "RemoteTrigger"]},
         # `th wait` (at most WAIT_MAX in harness/cli.py) must finish inside one Bash call; the default is 2 minutes
         "env": {"BASH_DEFAULT_TIMEOUT_MS": "300000"},
+        # a failed tool call too: past the deadline, every result carries the note
+        "hooks": {event: [{"matcher": "*", "hooks": [{"type": "command", "command": DEADLINE_HOOK, "timeout": 10}]}]
+                  for event in ("PostToolUse", "PostToolUseFailure")},
         "sandbox": {
             "enabled": True,
             "failIfUnavailable": True,          # a missing sandbox is an error, not an unsandboxed run

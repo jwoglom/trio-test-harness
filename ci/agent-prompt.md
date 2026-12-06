@@ -25,7 +25,8 @@ Rules:
 - Only Trio's Glucose Simulator and Pump Simulator, and made-up values. No real health data, device identifiers or tokens.
 - Do not publish Artifacts, post PR comments, push, or change the Trio checkout; the workflow handles reporting.
 - If part of the PR truly needs hardware (BLE pairing, a physical pump/sensor), say so and record what you could check.
-- Stay within the time limit; prefer a few well-evidenced checks over many shallow ones.
+- You have {minutes} minutes. Plan to give your final answer within them, and prefer a few well-evidenced checks
+  over many shallow ones.
 - Never shut down, reboot or erase the simulator: from your sandbox its display does not come back, and nothing
   after that can be driven. A command that WebDriverAgent leaves unanswered fails after 30 s, and the daemon restarts
   WebDriverAgent itself, so the next command works; a tap or swipe that failed this way may still have reached the
