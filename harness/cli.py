@@ -1387,6 +1387,22 @@ def cmd_flow(args):
 
 
 WAIT_MAX = 280      # under the job agent's 5 min Bash timeout (ci/claude-sandbox.py)
+LATE_WAIT = 10      # the longest wait once a job agent's time is up (its wrap-up time is for its summary)
+
+
+def _agent_wait_cap(secs: float) -> float:
+    """A job agent's wait cut to end where its time is up (TH_AGENT_DEADLINE, set by the job), or, past that, to
+    LATE_WAIT; says so on stderr. Outside a job, `secs`."""
+    try:
+        left = float(os.environ["TH_AGENT_DEADLINE"]) - time.time()
+    except (KeyError, ValueError):
+        return secs
+    cap = float(max(int(left), LATE_WAIT))   # whole seconds, as the agent reads them
+    if secs <= cap:
+        return secs
+    print(f"wait: cut to {cap:g} s: " + ("this agent's time is up then" if left > LATE_WAIT else
+          "this agent's time is up; wrap up and give your final answer"), file=sys.stderr, flush=True)
+    return cap
 
 
 GLOBAL_OPTIONS = ("--target", "--app", "--git-protocol")
@@ -1402,6 +1418,7 @@ def _wait_until(args) -> int:
         raise HarnessError(f"wait: --timeout 1 to {WAIT_MAX} seconds per call (call it again to wait longer)")
     if args.every <= 0:
         raise HarnessError("wait: --every must be positive")
+    timeout = _agent_wait_cap(timeout)
     # the outer command's own --target/--app lead, so one the polled command names itself wins
     carried = [x for name in ("target", "app", "git_protocol") if getattr(args, name, None)
                for x in (f"--{name.replace('_', '-')}", getattr(args, name))]
@@ -1470,6 +1487,7 @@ def cmd_wait(args):
     secs = args.seconds
     if not 0 < secs <= WAIT_MAX:
         raise HarnessError(f"wait: 1 to {WAIT_MAX} seconds per call (call it again to wait longer)")
+    secs = _agent_wait_cap(secs)
     if args.note:
         _run(args).log_step("note", f"waiting {secs:g} s: {args.note}")
     end = time.monotonic() + secs

@@ -54,6 +54,9 @@ ACTIVE = {"queued", "waiting", "running"}
 PAGE = Path(__file__).with_name("webui.html")
 SCREENS_DIR = JOBS_DIR / "screens"
 SHOT_NAME = re.compile(r"^[\w.-]+\.png$")
+# After its agent_minutes an agent pass is told, after every tool call, to wrap up (ci/agent-deadline.py), and this many
+# minutes later it is stopped; .github/workflows/e2e.yml has the same (AGENT_GRACE_MINUTES).
+AGENT_GRACE_MINUTES = 5
 MODEL = re.compile(r"^[\w.:\[\]-]{1,80}$")
 
 
@@ -492,7 +495,8 @@ def run_job(job: Job) -> None:
             more += pipeline.setup_notes(rd)
             if watch:
                 more += "\n" + (REPO_ROOT / "ci" / "agent-watch.md").read_text()
-            return (REPO_ROOT / "ci" / prompt_file).read_text().format(run_dir=rd, smoke_note=smoke_note, extra=more)
+            return (REPO_ROOT / "ci" / prompt_file).read_text().format(run_dir=rd, smoke_note=smoke_note, extra=more,
+                                                                       minutes=inp["agent_minutes"])
 
         from . import daemon as D
         # The daemon holds the VNC/WDA connection outside the sandbox. Another session may already run one:
@@ -530,8 +534,14 @@ def run_job(job: Job) -> None:
                 # A known session id, so "Continue conversation" can resume it (harness/handoff.py): the last pass's.
                 sid = str(uuid.uuid4())
                 job.update(agent_session=sid)
+                # The pass's time: from its deadline on, ci/agent-deadline.py tells the agent after every tool call
+                # that time is up, and `th wait` ends there; at the hard stop job.sh ends the session.
+                prompt = build_prompt()
+                deadline = time.time() + inp["agent_minutes"] * 60
+                stop = deadline + AGENT_GRACE_MINUTES * 60
                 # TH_JOB_AGENT: the agent cannot start another job (harness/jobguard.py)
-                agent_env = {**env, "TH_JOB_AGENT": "1", "TH_RUN": str(rd), "PROMPT": build_prompt(),
+                agent_env = {**env, "TH_JOB_AGENT": "1", "TH_RUN": str(rd), "PROMPT": prompt,
+                             "TH_AGENT_DEADLINE": f"{deadline:.0f}", "TH_AGENT_STOP": f"{stop:.0f}",
                              "MODEL": inp["claude_model"], "SETTINGS": str(settings), "SID": sid,
                              "LIMITS": (REPO_ROOT / "ci" / limits_file).read_text(), "OUT": str(out), "PY": py}
                 rc_k, _ = job.sh(["bash", "-c",
@@ -540,7 +550,10 @@ def run_job(job: Job) -> None:
                                   '--permission-mode dontAsk --permission-prompts none --settings "$SETTINGS" '
                                   '--append-system-prompt "$LIMITS" '
                                   '--allowedTools "Bash(./trio-test-harness:*)" "Bash(./bin/th:*)" "Bash(sleep:*)" Read Glob Grep '
-                                  '| "$PY" ci/agent-stream.py "$OUT"'], agent_env, timeout=inp["agent_minutes"] * 60)
+                                  '| "$PY" ci/agent-stream.py "$OUT"'], agent_env, timeout=stop - time.time())
+                if rc_k == 0 and (over := time.time() - deadline) > 0:
+                    job.note(f"the agent gave its final answer {over:.0f} s after its {inp['agent_minutes']} min, "
+                             "in the wrap-up time")
                 arc = rc_k if arc in (-1, 0) else arc
             if n_rounds > 1:
                 rounds.combine_summaries(rd)

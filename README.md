@@ -584,6 +584,9 @@ gh workflow run loop-e2e-o5.yml -R jwoglom/trio-test-harness -f pump_setup=walk
   `pump_setup` and `pod_ref` (see "Omnipod on the pod emulator").
 - Every run then has Claude Code exercise what the PR describes (headless, sandboxed; prompt in `ci/agent-prompt.md`,
   live progress in its step log via `ci/agent-stream.py`), and a separate review pass pick the relevant screenshots.
+  When the agent's time limit is up, a hook (`ci/agent-deadline.py`) tells it after every tool call to wrap up and
+  give its final answer, and `th wait` ends there. A session that has not answered 5 minutes later is stopped, and the
+  run then has no findings (the web UI's job does the same).
 
 Results: job summary (`ci/summary.py`), an artifact with the run (screenshots, `steps.jsonl`, `report.html`), `report.html`
 on its own as an unzipped artifact (it embeds the screenshots), and optionally a PR comment from

@@ -109,5 +109,49 @@ class WaitCommand(unittest.TestCase):
         self.assertEqual(seen, ["sim"])
 
 
+class AgentDeadline(unittest.TestCase):
+    """A job agent's waits end where its time is up (TH_AGENT_DEADLINE), and after that are short."""
+
+    def deadline_in(self, seconds):
+        import time
+        return mock.patch.dict("os.environ", {"TH_AGENT_DEADLINE": f"{time.time() + seconds:.3f}"})
+
+    @staticmethod
+    def fake_clock():
+        """`wait N`'s sleeps on a fake monotonic clock, so they take no time."""
+        import contextlib
+        c = Clock()
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch("time.sleep", c.sleep))
+        stack.enter_context(mock.patch("time.monotonic", c.now))
+        return stack
+
+    def test_a_wait_past_the_deadline_ends_there(self):
+        with self.deadline_in(60.5), self.fake_clock():
+            rc, out, err = th("wait", "200")
+        self.assertEqual(rc, 0)
+        self.assertIn("of 60 s", out)
+        self.assertIn("cut to 60 s", err)
+
+    def test_after_the_deadline_a_wait_is_short(self):
+        with self.deadline_in(-30), self.fake_clock():
+            rc, out, err = th("wait", "200")
+        self.assertIn(f"of {cli.LATE_WAIT} s", out)
+        self.assertIn("wrap up and give your final answer", err)
+
+    def test_a_wait_inside_the_time_is_untouched(self):
+        with self.deadline_in(600), self.fake_clock():
+            rc, out, err = th("wait", "200")
+        self.assertIn("waited 200 of 200 s", out)
+        self.assertNotIn("cut to", err)
+
+    def test_until_keeps_to_it_too(self):
+        with self.deadline_in(-30), mock.patch.object(cli, "LATE_WAIT", 0), \
+                mock.patch.object(cli, "cmd_logs", lambda args: print("state: 1") or 0):
+            rc, _, err = th("wait", "--until", "logs trio", "--matches", "never", "--timeout", "200", "--every", "0.01")
+        self.assertEqual(rc, 1)
+        self.assertIn("cut to 0 s", err)
+
+
 if __name__ == "__main__":
     unittest.main()
