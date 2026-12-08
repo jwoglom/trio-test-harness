@@ -64,7 +64,7 @@ and `watch_model` dropdowns, `trio-test-ci --devices … --watch-model 40mm`, th
 (Haiku through `claude -p`, `TH_SCOPE_MODEL`) whether the change can alter anything the watch shows or does, from every PR
 of the run: the app's (Trio or LoopWorkspace), the submodule PR, other submodule PRs and cherry-picked PRs, with their
 titles, descriptions and changed files (`harness/watchscope.py`, ~10 s); without Claude the changed paths decide. The
-answer and its reason go into `pr.md` and `run.json`. In CI, auto needs `CLAUDE_CODE_OAUTH_TOKEN` in the build step too.
+answer and its reason go into `pr.md` and `run.json`. In CI, auto needs `ANTHROPIC_API_KEY` in the build step too.
 With the watch, `trio-test-e2e` does the setup on the watch model's own **phone + watch
 pair**: `TrioHarness (<model>)` and `TrioHarnessWatch (<model>)` (`TH_WATCH_SIM_DEVICE`, default Apple Watch Series 11
 (46mm); `TH_WATCH_SIM_RUNTIME`), created on first use and paired once, while both are shut down (`simctl pair`: Xcode ships
@@ -596,7 +596,7 @@ attachment uploads only from user tokens, so for PRs in jwoglom's repos the scre
 who can read it) and the App posts the comment. Elsewhere, or if the upload fails, the comment has step captions and a
 link to the run instead.
 Secrets: `TRIO_E2E_APP_ID`, `TRIO_E2E_APP_KEY` (App with Contents: read,
-Pull requests: write) `CLAUDE_CODE_OAUTH_TOKEN`, and `TRIO_TEST_HARNESS_USER_PAT`. In CI the harness authenticates git with `TH_GIT_TOKEN` over
+Pull requests: write) `ANTHROPIC_API_KEY`, and `TRIO_TEST_HARNESS_USER_PAT`. In CI the harness authenticates git with `TH_GIT_TOKEN` over
 HTTPS instead of SSH (a token overrides `TH_GIT_PROTOCOL`), and uses the workers' git mirrors (`TH_GIT_MIRRORS`) and prebuilt WebDriverAgent
 (`TH_WDA_PREBUILT`).
 

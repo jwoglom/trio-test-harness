@@ -310,8 +310,9 @@ jobs:
         env:
           TH_GIT_TOKEN: ${{ steps.token.outputs.token }}
           GH_TOKEN: ${{ steps.token.outputs.token }}
-          # --devices auto asks a small model whether the PR needs the watch (harness/watchscope.py)
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # --devices auto asks a small model whether the PR needs the watch (harness/watchscope.py).
+          # The Console API key over the subscription's OAuth token: Console credits, not the plan's weekly limit.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           set -uo pipefail
           # Per-job paths (workerd's task dir), so nothing is shared between runs.
@@ -354,7 +355,8 @@ jobs:
         timeout-minutes: ${{ fromJSON(steps.e2e.outputs.agent_timeout || inputs.agent_minutes) }}
         continue-on-error: true
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # The Console API key over the subscription's OAuth token: Console credits, not the plan's weekly limit.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_MODEL: ${{ inputs.claude_model || 'sonnet' }}
           RUN_DIR: ${{ steps.e2e.outputs.run_dir }}
           ROUNDS: ${{ steps.e2e.outputs.rounds || '1' }}
@@ -493,7 +495,8 @@ jobs:
         timeout-minutes: 10
         continue-on-error: true
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # The Console API key over the subscription's OAuth token: Console credits, not the plan's weekly limit.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_MODEL: ${{ inputs.claude_model || 'sonnet' }}
           RUN_DIR: ${{ steps.e2e.outputs.run_dir }}
         run: |
