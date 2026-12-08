@@ -445,7 +445,12 @@ jobs:
                 --allowedTools "Bash(./trio-test-harness:*)" "Bash(./bin/th:*)" "Bash(sleep:*)" Read Glob Grep \
                 | python3 ci/agent-stream.py "$out" || rc=$?
             end=$(date +%s)
-            if [ "$rc" -ne 0 ] && [ "$end" -ge "$stop" ]; then
+            if [ "$rc" -eq 2 ]; then
+              echo "::error title=Agent pass $k of $ROUNDS hit the Claude usage limit::the Claude account's usage limit was exhausted, so nothing was tested. Re-run this workflow after the limit resets."
+              # read by "Fail the job if the agent step failed": every pass after this one would hit the same limit.
+              echo "quota=1" >> "$GITHUB_OUTPUT"
+              failed=1; break
+            elif [ "$rc" -ne 0 ] && [ "$end" -ge "$stop" ]; then
               echo "::warning title=Agent pass $k of $ROUNDS ran out of time::still working ${AGENT_GRACE_MINUTES} min after its ${IN_AGENT_MINUTES} min were up, so it was stopped without a final answer"
               failed=1
             elif [ "$rc" -ne 0 ]; then
@@ -627,8 +632,11 @@ jobs:
         if: always() && steps.agent.outcome == 'failure'
         env:
           SETUP: ${{ steps.agent.outputs.setup }}
+          QUOTA: ${{ steps.agent.outputs.quota }}
         run: |
-          if [ "$SETUP" = ok ]; then
+          if [ "$QUOTA" = 1 ]; then
+            echo "::error::The agent step failed because the Claude account's usage limit was exhausted: nothing was tested. Re-run this workflow after the limit resets."
+          elif [ "$SETUP" = ok ]; then
             echo "::error::The agent step failed: the Claude session ended with an error or ran out of time (see its log)."
           else
             echo "::error::The agent step failed before the agent started: the harness could not set up the sandbox or its daemons (see the step's log)."
