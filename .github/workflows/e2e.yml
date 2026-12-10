@@ -468,6 +468,26 @@ jobs:
           ./trio-test-harness report html --run "$RUN_DIR" >/dev/null
           exit $failed
 
+      # With the watch: the phone↔watch link's evidence into the run's watch-link/ (both simulators' WatchConnectivity
+      # system logs, the pair's state, the app's watch-session lines, redacted) and whether the link dropped, which
+      # report.html, the comment and the job summary show as an environment problem (harness/watchlink.py). After the
+      # agent step whatever it did, including a timeout; a run without the watch, or a log that cannot be read, is
+      # only noted.
+      - name: Watch link evidence
+        if: always() && steps.e2e.outputs.run_dir != ''
+        timeout-minutes: 15
+        continue-on-error: true
+        env:
+          RUN_DIR: ${{ steps.e2e.outputs.run_dir }}
+        run: |
+          if ! out=$(./trio-test-harness watch evidence --run "$RUN_DIR"); then
+            echo "::warning title=Watch link evidence not saved::see this step's log"
+          fi
+          echo "$out"
+          link=$(echo "$out" | grep -m1 -E '^link: (LOST|NEVER)' || true)
+          if [ -n "$link" ]; then echo "::warning title=Watch link lost (environment, not the PR)::$link"; fi
+          ./trio-test-harness report html --run "$RUN_DIR" >/dev/null || true
+
       # The pump's side of the run (its state, history log, request log and log) goes into the run directory.
       - name: Stop faketandem
         if: always() && inputs.pump == 'faketandem'

@@ -1127,15 +1127,67 @@ def cmd_watch(args):
         print("Every command now drives this pair's phone. A new pair's phone has no fake CGM or pump yet "
               "(th flow add-cgm-sim, th flow add-pump-sim).")
     elif args.sub == "status":
+        from .jobguard import inside_job_agent
         cur = W.current_pair()
         if not cur:
             print("pair: none in use (th watch pair [--model ...])")
         else:
             st = next(p["state"] for p in xcode.list_pairs().values() if p["watch"]["udid"] == cur[0])
-            print(f"pair: {W.model_name(cur[0])}, watch {cur[0]}, phone {cur[1]} {st}")
+            # a job's agent quotes what it sees in its notes, which go into reports: no UDIDs there
+            ids = "" if inside_job_agent() else f", watch {cur[0]}, phone {cur[1]}"
+            print(f"pair: {W.model_name(cur[0])}{ids} {st}")
         print(f"agent: {'running' if W.is_running() else 'not running (th watch agent start)'}")
         if W.is_running():
             print(f"front app: {W.call('state')}")
+        if cur:
+            print(_watch_link_line(args))
+    elif args.sub == "link":
+        from . import watchlink as WL
+        r = _run_or_none(args)
+        if args.blocked:
+            if r is None:
+                raise HarnessError("--blocked needs a run (--run DIR, or a current one)")
+            for what in args.blocked:
+                WL.record_blocked(r, what)
+            print(f"recorded {len(args.blocked)} watch step(s) as blocked by the environment")
+            if not args.record:
+                return 0
+        res = WL.check(r, system_log=args.system_log, since=_since(args.since))
+        if args.json:
+            print(json.dumps(res, indent=1))
+        else:
+            print(WL.summary_line(res))
+            for line in res.get("evidence") or []:
+                print(f"  {line}")
+            for note in res.get("missing") or []:
+                print(f"  (not read: {note})")
+        if args.record:
+            if r is None:
+                raise HarnessError("--record needs a run (--run DIR, or a current one)")
+            step = WL.record(r, res)
+            print("recorded in the run: " + (f"step {step['action']}" if step else
+                                             "run.json's watch_link" + (" (the step was already there)"
+                                                                        if res.get("state") in WL.PROBLEM_STATES else "")))
+    elif args.sub == "evidence":
+        from .jobguard import refuse_inside_job_agent
+        # slow (`log show` on both simulators) and outside the sandbox's reach; the job runs it after its agent
+        refuse_inside_job_agent("watch evidence", "the job saves the watch link's evidence itself after the agent: "
+                                "use `watch status` or `watch link`")
+        from . import watchlink as WL
+        r = _run(args)
+        if not r.meta.get("watch"):
+            print("this run did not use the watch: no watch link evidence")
+            return 0
+        if r.meta.get("status") == "failed" and not (r.path / WL.DIR_NAME / "pair-start.json").exists():
+            print("this run failed before it launched the watch: no watch link evidence")
+            return 0
+        res = WL.collect(r)
+        print(WL.summary_line(res))
+        for line in res.get("evidence") or []:
+            print(f"  {line}")
+        for note in res.get("missing") or []:
+            print(f"  (not saved: {note})")
+        print(f"evidence: {r.path / WL.DIR_NAME}")
     elif args.sub == "settings":
         print(json.dumps(get_driver("watch").settings(wrist=args.wrist, crown=args.crown, text_size=args.text_size),
                          indent=1))
@@ -1165,6 +1217,29 @@ def cmd_watch(args):
         elif args.action == "status":
             print("running" if W.is_running() else "not running"); return 0 if W.is_running() else 1
     return 0
+
+
+def _run_or_none(args):
+    try:
+        return _run(args)
+    except HarnessError:
+        return None
+
+
+def _since(text: str | None):
+    if not text:
+        return None
+    from .applogs import parse_since
+    return parse_since(text)
+
+
+def _watch_link_line(args) -> str:
+    """`watch status`'s link line: the cheap check (harness/watchlink.py), never an error."""
+    from . import watchlink as WL
+    try:
+        return WL.summary_line(WL.check(_run_or_none(args)))
+    except Exception as e:  # noqa: BLE001
+        return f"link: unknown (the check failed: {type(e).__name__}: {e})"
 
 
 def cmd_lock(args):
@@ -1946,7 +2021,25 @@ def build_parser() -> argparse.ArgumentParser:
     wpr.add_argument("--recreate", action="store_true", help="delete the pair's two simulators and make new ones (their "
                                                               "apps and data go)")
     watch_settings_args(wpr)
-    wts.add_parser("status")
+    wst = wts.add_parser("status", help="the pair, the watch agent, the Watch app in front, and whether the phone–watch "
+                                        "link holds (`link:`; see `watch link`)")
+    wst.add_argument("--run", help="the run whose start the link check reads from (default: the current run)")
+    wl = wts.add_parser("link", help="whether the phone–watch link held since the run started: the app's watch-session "
+                                     "lines, the pair's state, the Watch app's install state (harness/watchlink.py). "
+                                     "Read-only, so a job's agent may run it")
+    wl.add_argument("--run", help="the run (default: the current run)")
+    wl.add_argument("--since", help="look from this time instead of the run's start: 30m, 2h or an ISO time")
+    wl.add_argument("--system-log", action="store_true", help="also the phone's wcd lines in the system log (20 s to "
+                                                              "minutes; always for Loop, which logs nothing itself)")
+    wl.add_argument("--record", action="store_true", help="write the result into the run: run.json's watch_link and, "
+                                                          "when the link is lost, one step (once per run)")
+    wl.add_argument("--blocked", action="append", metavar="STEP", help="record a watch step the lost link kept from "
+                                                                       "running (repeatable)")
+    wl.add_argument("--json", action="store_true")
+    we = wts.add_parser("evidence", help="save the phone–watch link's evidence into the run's watch-link/: both "
+                                         "simulators' WatchConnectivity system logs, the pair's state, the app's "
+                                         "watch-session lines, and the link's state (the job runs it after its agent)")
+    we.add_argument("--run", help="the run (default: the current run)")
     ws = wts.add_parser("settings", help="wrist, crown side and text size; with none given, prints them. The Watch app "
                                          "in front is relaunched to read them (no simulator restart)")
     watch_settings_args(ws)

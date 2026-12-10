@@ -134,6 +134,42 @@ macOS iPhone Mirroring using phone-harness; driver written and window capture ve
   the harness now launches with simctl (which starts a watch app suspended) and brings it forward with `activate`.
   **Unverified**: the CI workflow's `watch` input and the agent using the watch from inside the sandbox (the socket is
   allowed and the daemon path works unsandboxed); the web UI has no watch option yet.
+  **The link dropping mid-run, 2026-11-30 (`harness/watchlink.py`).** A CI run of Trio PR #1648 lost the link in the
+  middle of the agent's steps, with nothing touching the pairing: Trio's log went from working to `Watch reachable:
+  false`, then `Watch session activated, state 2, reachable: false` and `Watch state skipped: no watch paired or app not
+  installed` (the issue above), the watch's requests still arrived and the replies were dropped (`Watch not reachable,
+  acknowledgment not sent`); the agent spent 6 minutes relaunching, and the report still read "Works as expected". Its
+  artifact had no system logs, so the cause is unknown. Every run with the watch now saves the evidence into the run's
+  `watch-link/`: CI's "Watch link evidence" step and the web UI's job, after the agent whatever it did (a timeout
+  too); `th watch evidence --run DIR` by hand.
+  - `link.json`: the detection (state, `lost_at`, `last_ok`, the reason, the evidence lines) and every event it read.
+    **Start here**, then the logs around `lost_at`.
+  - `phone-system.log`, `watch-system.log`: each simulator's system log over the run: wcd (WatchConnectivity's
+    daemon: `iOSApplicationsWithWatchAppInstalled: {()}` is the phone no longer linking the Watch app), ids_simd (the
+    simulators' IDS stand-in, which carries the messages and knows the pairing: "not the actively paired device",
+    "Delivery is suspended"), nanoregistryd (the pairing registry), on the phone also appconduitd (which Watch apps the
+    watch has), pairedsyncd and nanoappregistryd; the subsystem com.apple.wcd in any process; the app's watch
+    categories (Loop's WatchDataManager lines are only here).
+  - `pair-start.json` (saved by `trio-test-e2e` at launch), `pair-end.json`: `simctl list pairs` state and whether each
+    app is installed, without identifiers.
+  - `app-watch-session.log`: Trio's own `[Watch]` lines and the Watch app's `[Watch/…]` lines over the run.
+  All are redacted (the pair's UDIDs and names become `<phone-udid>`, `<watch>`, …; other UUIDs `<uuid-N>`; e-mail
+  addresses, tokens, blobs, home folders, the Mac's name) and capped at 2 MB each, keeping the part around the drop. A
+  lost link is a `watch-link-lost` step and run.json's `watch_link`, and report.html, the PR comment and the job
+  summary show an "Environment problem" box apart from the verdict, whose label then says it covers only what ran.
+  The agent checks the link with `th watch status` (its `link:` line) or `th watch link`, records it once (`--record`),
+  marks the watch steps it could not do (`--blocked`) and goes on with the phone (`ci/agent-watch.md`). Detection reads
+  Trio's lines (both wordings), wcd's line, and the pair and install state; Loop logs nothing about its session, so for
+  Loop it is wcd and the pair only. Lost (or never) needs a "gone": the phone's WCSession reporting isPaired or
+  isWatchAppInstalled false (Trio's lines whose guard is only those), wcd's empty app list, or the pair or Watch app
+  gone. Reachability false, dropped replies (`sendAcknowledgment`'s guard is isReachable alone; #1648 itself changes
+  that path) and older Trio's "Skipping setupWatchState - No Watch is paired or app not installed" (its guard also has
+  isReachable) are only downs: shown as evidence, never a lost link by themselves. `TRIO_PATTERNS` names the guard
+  behind each line. The process names come from the simulator runtimes' launchd plists
+  (`System/Library/LaunchDaemons`, and on the phone `NanoLaunchDaemons`) and wcd's binary. **Unverified on a real
+  run**: the subsystem com.apple.wcd (read from WatchConnectivity's strings), how wcd words `isPaired`, how long `log
+  show` takes on the workers, and whether `simctl get_app_container` works from the agent's sandbox (it reads as
+  unknown, not as a missing app, when it does not). Only unit tests with log lines and stubbed simulators so far.
 
 - **Daemon sockets, 2026-10-19**: the CI job's watch daemon failed with `OSError: AF_UNIX path too long`: macOS caps a
   socket path at 104 bytes and `runs/.tmp/daemon-watch.sock` under the runner's checkout came to 104 (the sim's, two
