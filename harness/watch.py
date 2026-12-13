@@ -450,7 +450,10 @@ class WatchDriver(Driver):
         # is the agent (seen right after a watch was erased).
         if terminate_first:
             self._simctl(["terminate", self.udid, bid], check=False, quiet=True)
-        self._simctl(["launch", self.udid, bid], quiet=True)
+        # a virtual-pump build of the Watch app finds faketandem in its environment, as the phone app does
+        from . import faketandem
+        child = {f"SIMCTL_CHILD_{k}": v for k, v in faketandem.launch_env().items()}
+        run(["xcrun", "simctl", "launch", self.udid, bid], env={**xcode.developer_env(), **child}, quiet=True)
         if is_running():
             st = call("activate", bundleId=bid)
             if st.get("state") != "foreground":
