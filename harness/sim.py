@@ -80,6 +80,12 @@ class SimulatorDriver(Driver):
         from . import wda as W
         return W.is_running()
 
+    def wda_new_session(self) -> None:
+        """Begin a new WebDriverAgent session on the app now in front. A session holds on to the app that was in front
+        when it began, and its swipes fail ("stale element reference") once that app has been closed."""
+        if self.wda:
+            self.wda.session()
+
     def recover(self, error: BaseException | None = None, *, force: bool = False) -> bool:
         """The daemon's reset after a failed call, and `th daemon restart`'s (`force`). Restarts the runner when it
         has stopped answering or the call timed out: a runner still busy with one request answers /status but no other
@@ -169,11 +175,12 @@ class SimulatorDriver(Driver):
         if terminate_first:
             self._simctl(["terminate", self.udid, bundle_id], check=False, quiet=True)
         # simctl passes SIMCTL_CHILD_* on to the app without the prefix: a virtual-pump build finds faketandem there,
-        # a `th versionmock set` loads its shim (DYLD_INSERT_LIBRARIES) into the app it was set for, and a pod
-        # (harness/pod.py) has ImpossiBLE injected the same way, so OmnipodKit talks to it instead of mocking one
-        from . import faketandem, pod, versionmock
+        # a `th versionmock set` loads its shim (DYLD_INSERT_LIBRARIES) into the app it was set for, a pod
+        # (harness/pod.py) has ImpossiBLE injected the same way, so OmnipodKit talks to it instead of mocking one, and
+        # `th permissions grant` (harness/permissions.py) loads the shim that asks for notification and alarm permission
+        from . import faketandem, permissions, pod, versionmock
         app_env = merge_launch_env(faketandem.launch_env(), versionmock.simulator_launch_env(self, bundle_id),
-                                   pod.launch_env())
+                                   pod.launch_env(), permissions.simulator_launch_env(self, bundle_id))
         child = {f"SIMCTL_CHILD_{k}": v for k, v in app_env.items()}
         run(["xcrun", "simctl", "launch", self.udid, bundle_id], env={**self._env, **child})
 
