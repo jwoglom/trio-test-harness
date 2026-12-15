@@ -374,6 +374,15 @@ app and the pump as inputs.
   split). With Combined e2e kept, it goes on working unless it uses `comment_on_run`.
 
 ## Still unverified
+- `th permissions` / `trio-test-e2e --permissions` (`harness/permissions.py`, `harness/shims/THPermissions.swift`,
+  2026-12-15): grants notification and AlarmKit permission on the simulator, which a pre-seeded onboarding never asks
+  for (two Trio agentic runs could not see a notification banner or an alarm for that reason). Written in a Linux
+  session with no Mac. Checked: the Python side with unit tests (`tests/test_permissions.py`: options, arm/disarm,
+  launch env, waiting for the answer, when the pipeline grants). Never run: compiling the Swift shim and its C load
+  hook with `xcrun swiftc`, the shim's `didBecomeActive` hook in a SwiftUI app, whether `AlarmManager.requestAuthorization`
+  shows a prompt in the simulator, and whether WebDriverAgent or OCR finds the prompts' "Allow". First thing to do on
+  the Mac: `th permissions build`, then `th permissions grant` with Trio installed (onboarding pre-seeded), and
+  `th logs device --since 2m` / Console for `[th-permissions]` lines if it says no answer.
 - `th versionmock` / `th test version-check` (`harness/versionmock.py`, `harness/shims/THVersionMock.m`, 2026-11-23,
   for nightscout/Trio#1798's blacklist entries by branch and SHA): written in a Linux session with no Mac. Checked: the
   Python side with unit tests (config, CLI options, container sync, launch env, alert reading, and the scenario file's

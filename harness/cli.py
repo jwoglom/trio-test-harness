@@ -325,6 +325,43 @@ def cmd_launch(args):
     return 0
 
 
+def cmd_permissions(args):
+    from . import permissions as PM
+    if args.sub == "build":
+        print(PM.shim_path())
+        return 0
+    if _target(args) != "sim":
+        raise HarnessError("permissions: simulator only (--target sim); on a phone, allow the prompts by hand")
+    drv = get_driver("sim")
+    drv.boot()
+    bundle = args.bundle_id or _bundle_for("sim")
+    if args.sub == "status":
+        st = PM.status(drv, bundle)
+        print(json.dumps(st, indent=2) if args.json else PM.describe(st))
+        return 0
+    if args.sub == "clear":
+        PM.clear(drv, bundle)
+        print("cleared (the app keeps what iOS granted until it is uninstalled)")
+        return 0
+    if args.sub == "grant":
+        from .report import Run
+        try:
+            r = Run.current(args.run)
+        except HarnessError:
+            r = None
+        cfg_notifications = PM.parse_notifications(args.notifications)
+        st = PM.grant(drv, bundle, _app().flows, r, notifications=cfg_notifications,
+                      alarmkit=not args.no_alarmkit, timeout=args.timeout, relaunch=not args.no_relaunch)
+        cfg = PM.config(cfg_notifications, not args.no_alarmkit)
+        ok = PM.granted(st, cfg)
+        print(("granted: " if ok else "NOT granted: ") + PM.describe(st))
+        if r is not None:
+            r.log_step("permissions", ("Granted: " if ok else "NOT granted: ") + PM.describe(st),
+                       drv.screenshot(r.shot_path("permissions")))
+        return 0 if ok else 1
+    raise HarnessError(f"permissions {args.sub}?")
+
+
 def cmd_faketandem(args):
     from . import faketandem as FT, ftcli as FTC
     if args.sub in ("start", "stop"):
@@ -2104,6 +2141,26 @@ def build_parser() -> argparse.ArgumentParser:
     for x in (vset, vcl, vrs, vlg, vck):
         x.add_argument("--bundle-id", help="default: the last build's")
     vm.set_defaults(fn=cmd_versionmock, bundle_id=None)
+
+    pm = sp.add_parser("permissions", help="simulator: grant the app notification and alarm (AlarmKit) permission, "
+                       "which a pre-seeded onboarding never asks for: a shim loaded at one launch asks, the harness "
+                       "allows (harness/permissions.py)")
+    pms = pm.add_subparsers(dest="sub", required=True)
+    pgr = pms.add_parser("grant", help="relaunch the app with the shim, allow its prompts, relaunch it without; exit 1 "
+                         "unless every permission asked for was granted")
+    pgr.add_argument("--notifications", metavar="OPTS", help="comma-separated: alert,sound,badge,criticalAlert,"
+                     "provisional, or none (default alert,sound,badge, what Trio's onboarding asks for)")
+    pgr.add_argument("--no-alarmkit", action="store_true", help="do not ask for AlarmKit (iOS 26 alarms)")
+    pgr.add_argument("--timeout", type=float, default=60.0, help="seconds to wait for iOS's answers (default 60)")
+    pgr.add_argument("--no-relaunch", action="store_true", help="leave the app running with the shim loaded")
+    pgr.add_argument("--run", help="record into this run (default: $TH_RUN / the current run)")
+    pst = pms.add_parser("status", help="what iOS last answered, as the shim saw it")
+    pst.add_argument("--json", action="store_true")
+    pcl = pms.add_parser("clear", help="forget the shim's config and status (not the grant)")
+    pms.add_parser("build", help="compile the shim (done on first use)")
+    for x in (pgr, pst, pcl):
+        x.add_argument("--bundle-id", help="default: the last build's")
+    pm.set_defaults(fn=cmd_permissions, bundle_id=None)
 
     wt = sp.add_parser("wait", help=f"wait N seconds in the foreground (1-{WAIT_MAX}), e.g. to let a timeout pass; "
                                     "or --until \"SUBCOMMAND\" --matches REGEX: poll a subcommand until its output "
