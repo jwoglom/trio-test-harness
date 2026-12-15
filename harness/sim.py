@@ -80,6 +80,12 @@ class SimulatorDriver(Driver):
         from . import wda as W
         return W.is_running()
 
+    def wda_new_session(self) -> None:
+        """Begin a new WebDriverAgent session on the app now in front. A session holds on to the app that was in front
+        when it began, and its swipes fail ("stale element reference") once that app has been closed."""
+        if self.wda:
+            self.wda.session()
+
     def recover(self, error: BaseException | None = None, *, force: bool = False) -> bool:
         """The daemon's reset after a failed call, and `th daemon restart`'s (`force`). Restarts the runner when it
         has stopped answering or the call timed out: a runner still busy with one request answers /status but no other

@@ -170,24 +170,21 @@ def node(label, y, role="Cell", value=""):
 
 class FakeSettings:
     """The Settings app as screens: its top list, Apps, and the app's page with an AlarmKit switch."""
-    udid = "SIM"
+    def __init__(self, *, switch_label="Alarms", has_row=True):
+        self.screen, self.switch_on, self.calls, self.sessions = None, False, [], 0
+        self.switch_label, self.has_row = switch_label, has_row
 
-    def __init__(self, *, links=False, switch_label="Alarms", has_row=True):
-        self.screen, self.switch_on, self.links = None, False, links
-        self.switch_label, self.has_row, self.calls = switch_label, has_row, []
+    def launch(self, bundle_id, terminate_first=True):
+        self.calls.append(("launch", bundle_id))
+        self.screen = "root" if bundle_id == PM.SETTINGS_BUNDLE else None
 
-    def _simctl(self, args, **kw):
-        self.calls.append(args)
-        if args[0] == "launch" and args[2] == PM.SETTINGS_BUNDLE:
-            self.screen = "root"
-        if args[0] == "terminate" and args[2] == PM.SETTINGS_BUNDLE:
+    def terminate(self, bundle_id):
+        self.calls.append(("terminate", bundle_id))
+        if bundle_id == PM.SETTINGS_BUNDLE:
             self.screen = None
-        return mock.Mock(stdout='{\n    CFBundleDisplayName = Trio;\n    CFBundleName = "Trio";\n}', returncode=0)
 
-    def open_url(self, url):
-        if not self.links:
-            raise HarnessError("simctl openurl: no app for this URL")
-        self.screen = "app"
+    def wda_new_session(self):
+        self.sessions += 1
 
     def nodes(self):
         if self.screen == "root":
@@ -240,29 +237,37 @@ class SettingsFallback(TempState):
         self.assertFalse(PM.needs_settings({"alarmkit": "denied"}, PM.config(["alert"], False)))
         self.assertFalse(PM.needs_settings(None, cfg))
 
-    def test_display_name(self):
-        self.assertEqual(PM.display_name(FakeSettings(), BUNDLE), "Trio")
-
     def test_walks_to_the_switch_and_turns_it_on(self):
-        drv = FakeSettings()
-        self.assertTrue(PM.settings_switch_on(drv, BUNDLE))
+        drv = FakeSettings(switch_label="Alarms & Timers")
+        self.assertTrue(PM.settings_switch_on(drv, BUNDLE, "Trio"))
         self.assertTrue(drv.switch_on)
-        self.assertEqual(drv.calls[-1], ["terminate", "SIM", PM.SETTINGS_BUNDLE])     # Settings closed after
+        self.assertEqual(drv.calls[-1], ("terminate", PM.SETTINGS_BUNDLE))     # Settings closed after
+        self.assertEqual(drv.sessions, 1)       # a new WebDriverAgent session once Settings is in front
 
-    def test_takes_the_link_when_settings_knows_it(self):
-        drv = FakeSettings(links=True, switch_label="Alarms & Timers")
-        self.assertTrue(PM.settings_switch_on(drv, BUNDLE))
-        self.assertTrue(drv.switch_on)
+    def test_grant_in_settings_returns_to_the_app(self):
+        drv = FakeSettings()
+        drv.is_installed = lambda b: True
+        drv.app_data_container = lambda b: self.tmp / "container"
+        with mock.patch.object(PM, "answer_prompts", return_value=GRANTED_STATUS), \
+                mock.patch.object(PM, "simulator_launch_env", return_value={}):
+            st = PM.grant_in_settings(drv, BUNDLE, flows=None, app_name="Trio")
+        self.assertEqual(st, GRANTED_STATUS)
+        self.assertEqual(drv.calls[-1], ("launch", BUNDLE))
+        self.assertEqual(drv.sessions, 2)       # Settings, then the app again
+        self.assertIsNone(PM.current())
+        drv = FakeSettings(has_row=False)
+        self.assertIsNone(PM.grant_in_settings(drv, BUNDLE, flows=None, app_name="Trio"))
+        self.assertEqual(drv.calls[-1], ("launch", BUNDLE))
 
     def test_leaves_a_switch_that_is_already_on(self):
         drv = FakeSettings()
         drv.switch_on = True
-        self.assertTrue(PM.settings_switch_on(drv, BUNDLE))
+        self.assertTrue(PM.settings_switch_on(drv, BUNDLE, "Trio"))
         self.assertTrue(drv.switch_on)
 
     def test_fails_without_the_app_row_or_the_switch(self):
-        self.assertFalse(PM.settings_switch_on(FakeSettings(has_row=False), BUNDLE))
-        self.assertFalse(PM.settings_switch_on(FakeSettings(switch_label="Live Activities"), BUNDLE))
+        self.assertFalse(PM.settings_switch_on(FakeSettings(has_row=False), BUNDLE, "Trio"))
+        self.assertFalse(PM.settings_switch_on(FakeSettings(switch_label="Live Activities"), BUNDLE, "Trio"))
 
     def test_merge_settings(self):
         first = {"notifications": "authorized", "alarmkit": "denied", "errors": ["alarmkit: x"]}

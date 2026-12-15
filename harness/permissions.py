@@ -14,7 +14,7 @@ uninstalled, and the app reads it like any other.
 - Compiled on first use with `xcrun swiftc` for this Mac's simulator architecture (and again when its source changes).
 - The iOS 27 simulator answers AlarmKit's request with "denied" and never shows its prompt (a real phone shows it;
   https://developer.apple.com/forums/thread/849449). Switching the permission on in the Settings app works there, so
-  when AlarmKit comes back denied, `grant_in_settings` opens the app's page in Settings, turns its alarm switch on, and
+  when AlarmKit comes back denied, `grant_in_settings` walks Settings > Apps > the app, turns its alarm switch on, and
   launches the app with the shim once more to read what iOS now says.
 """
 from __future__ import annotations
@@ -211,7 +211,7 @@ def answer_prompts(drv, bundle_id: str, cfg: dict, flows, run=None, *, timeout: 
 
 
 def grant(drv, bundle_id: str, flows, run=None, *, notifications: list[str] | None = None, alarmkit: bool = True,
-          timeout: float = 60.0, relaunch: bool = True, settings: bool = True) -> dict | None:
+          timeout: float = 60.0, relaunch: bool = True, settings: bool = True, app_name: str | None = None) -> dict | None:
     """Launch the app with the shim, allow what it asks for, and (with `relaunch`) start it again without the shim.
     AlarmKit denied without a prompt is switched on in Settings (unless `settings` is False).
     Returns the last status; a HarnessError when the shim never answered."""
@@ -224,10 +224,13 @@ def grant(drv, bundle_id: str, flows, run=None, *, notifications: list[str] | No
         disarm(drv, bundle_id)
     if settings and needs_settings(st, cfg):
         log(f"permissions: {describe(st)}; switching AlarmKit on in Settings")
-        st = merge_settings(st, grant_in_settings(drv, bundle_id, flows, run))
+        st = merge_settings(st, grant_in_settings(drv, bundle_id, flows, run, app_name=app_name))
     log(f"permissions: {describe(st)}")
     if relaunch:
         drv.launch(bundle_id)
+        if st and st.get("alarmkit_via"):
+            time.sleep(1.0)
+            _new_wda_session(drv)
     if st is None:
         raise HarnessError("permissions: the shim never wrote its status; see `th logs` for [th-permissions] lines")
     return st
@@ -236,27 +239,12 @@ def grant(drv, bundle_id: str, flows, run=None, *, notifications: list[str] | No
 # ---------------- AlarmKit through the Settings app -----------------
 
 SETTINGS_BUNDLE = "com.apple.Preferences"
-# The app's own page in Settings, tried before walking there (simctl openurl; Settings ignores one it does not know).
-SETTINGS_URLS = ("settings-navigation://com.apple.Settings.Apps/{bundle}", "App-prefs:{bundle}")
 ALARM_SWITCH_TEXT = "Alarm"         # the app page's AlarmKit switch ("Alarms", "Alarms & Timers", ...)
 
 
 def needs_settings(st: dict | None, cfg: dict) -> bool:
     """AlarmKit was asked for and iOS said no without asking (the simulator's missing prompt)."""
     return bool(cfg.get("alarmkit") and st and st.get("alarmkit") == "denied" and not _no_alarmkit(st))
-
-
-def display_name(drv, bundle_id: str) -> str | None:
-    """The name Settings lists the app under (CFBundleDisplayName, else CFBundleName), from `simctl appinfo`."""
-    try:
-        out = drv._simctl(["appinfo", drv.udid, bundle_id], check=False, quiet=True).stdout or ""
-    except Exception:  # noqa: BLE001 - a fake or physical driver
-        return None
-    for key in ("CFBundleDisplayName", "CFBundleName"):
-        m = re.search(rf'{key}\s*=\s*"?([^";\n]+?)"?;', out)
-        if m:
-            return m.group(1).strip()
-    return None
 
 
 def _visible(nodes, h: int) -> list:
@@ -293,10 +281,29 @@ def _shot(drv, run, label: str, note: str) -> None:
             log(f"permissions: no screenshot for {label}: {e}")
 
 
+def _new_wda_session(drv) -> None:
+    """WebDriverAgent's session holds on to the app that was in front when it began; once that app is closed (or
+    another is opened) its swipes fail with "stale element reference". Begin a new one for the app now in front."""
+    fn = getattr(drv, "wda_new_session", None)
+    if fn:
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001 - taps by coordinate still work without it
+            log(f"permissions: no new WebDriverAgent session: {e}")
+
+
 def _open_settings(drv) -> None:
-    drv._simctl(["terminate", drv.udid, SETTINGS_BUNDLE], check=False, quiet=True)
-    drv._simctl(["launch", drv.udid, SETTINGS_BUNDLE])
+    drv.terminate(SETTINGS_BUNDLE)
+    drv.launch(SETTINGS_BUNDLE)
     time.sleep(2.5)
+    _new_wda_session(drv)
+
+
+def _close_settings(drv) -> None:
+    try:
+        drv.terminate(SETTINGS_BUNDLE)
+    except Exception as e:  # noqa: BLE001
+        log(f"permissions: Settings did not close: {e}")
 
 
 def _tap_row(drv, text: str, *, scrolls: int = 8) -> bool:
@@ -346,33 +353,21 @@ def _find_alarm_switch(drv, scrolls: int = 4) -> list:
 
 
 def settings_switch_on(drv, bundle_id: str, app_name: str | None = None, run=None) -> bool:
-    """Turn the app's AlarmKit switch on in the Settings app. True once the switch reads on; Settings is closed after."""
-    app_name = app_name or display_name(drv, bundle_id) or bundle_id.rsplit(".", 1)[-1]
+    """Turn the app's AlarmKit switch on in the Settings app (Settings > Apps > `app_name`). True once the switch
+    reads on. Settings is closed after; the caller launches the app again (and `_new_wda_session` once it is in front)."""
+    app_name = app_name or bundle_id.rsplit(".", 1)[-1]
     try:
-        switches: list = []
-        for url in SETTINGS_URLS:          # straight to the app's page, where Settings takes the link
-            _open_settings(drv)
-            try:
-                drv.open_url(url.format(bundle=bundle_id))
-            except Exception as e:  # noqa: BLE001 - an unknown scheme is only a missed shortcut
-                log(f"permissions: Settings did not take {url.split(':')[0]}: links: {e}")
-                continue
-            time.sleep(2.0)
-            switches = _alarm_switches(drv)
-            if switches:
-                break
-        if not switches:
-            if not _walk_to_app_page(drv, app_name):
-                _shot(drv, run, "permissions-settings", f"Could not reach {app_name}'s page in Settings")
-                return False
-            switches = _find_alarm_switch(drv)
+        if not _walk_to_app_page(drv, app_name):
+            _shot(drv, run, "permissions-settings", f"Could not reach {app_name}'s page in Settings")
+            return False
+        switches = _find_alarm_switch(drv)
         if not switches:
             log(f"permissions: {app_name}'s page in Settings has no switch named like '{ALARM_SWITCH_TEXT}'; "
                 f"it shows: {_labels_on_screen(drv)}")
             _shot(drv, run, "permissions-settings", f"No alarm switch on {app_name}'s page in Settings")
             return False
         sw = switches[0]
-        log(f"permissions: Settings > {app_name}: '{sw.label or sw.identifier}' is {sw.value or '?'}")
+        log(f"permissions: Settings > Apps > {app_name}: '{sw.label or sw.identifier}' is {sw.value or '?'}")
         if sw.value not in ("1", "true", "on"):
             # A Settings switch row is as wide as the screen; the switch itself sits at its right end.
             drv.tap(sw.x + sw.w - max(sw.h // 2, 20), sw.center[1])
@@ -384,27 +379,32 @@ def settings_switch_on(drv, bundle_id: str, app_name: str | None = None, run=Non
                 after = _alarm_switches(drv)
             sw = after[0] if after else sw
         on = sw.value in ("1", "true", "on")
-        _shot(drv, run, "permissions-settings",
-              f"Settings > {app_name}: '{sw.label or sw.identifier}' {'on' if on else 'still off (' + str(sw.value) + ')'}")
+        _shot(drv, run, "permissions-settings", f"Settings > Apps > {app_name}: '{sw.label or sw.identifier}' "
+              + ("on" if on else f"still off ({sw.value})"))
         return on
     finally:
-        drv._simctl(["terminate", drv.udid, SETTINGS_BUNDLE], check=False, quiet=True)
+        _close_settings(drv)
 
 
 def grant_in_settings(drv, bundle_id: str, flows, run=None, *, app_name: str | None = None,
                       timeout: float = 30.0) -> dict | None:
     """Switch AlarmKit on in Settings, then launch the app with the shim (AlarmKit only) to read what iOS says now.
     Returns that status, or None when the switch could not be turned on. Leaves the app running."""
-    if not settings_switch_on(drv, bundle_id, app_name, run):
-        return None
-    cfg = config([], True)
-    arm(drv, bundle_id, cfg)
     try:
-        drv.launch(bundle_id)
-        st = answer_prompts(drv, bundle_id, cfg, flows, run, timeout=timeout)
+        if not settings_switch_on(drv, bundle_id, app_name, run):
+            drv.launch(bundle_id)
+            return None
+        cfg = config([], True)
+        arm(drv, bundle_id, cfg)
+        try:
+            drv.launch(bundle_id)
+            st = answer_prompts(drv, bundle_id, cfg, flows, run, timeout=timeout)
+        finally:
+            disarm(drv, bundle_id)
+        return st
     finally:
-        disarm(drv, bundle_id)
-    return st
+        time.sleep(1.0)
+        _new_wda_session(drv)       # the session would still point at Settings
 
 
 def merge_settings(st: dict | None, after: dict | None) -> dict | None:

@@ -352,7 +352,7 @@ def cmd_permissions(args):
         cfg_notifications = PM.parse_notifications(args.notifications)
         st = PM.grant(drv, bundle, _app().flows, r, notifications=cfg_notifications,
                       alarmkit=not args.no_alarmkit, timeout=args.timeout, relaunch=not args.no_relaunch,
-                      settings=not args.no_settings)
+                      settings=not args.no_settings, app_name=_app().name)
         cfg = PM.config(cfg_notifications, not args.no_alarmkit)
         ok = PM.granted(st, cfg)
         print(("granted: " if ok else "NOT granted: ") + PM.describe(st))

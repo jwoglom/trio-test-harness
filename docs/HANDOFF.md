@@ -379,9 +379,11 @@ app and the pump as inputs.
   for. Checked on the Mac (Actions run 49487730097, Xcode 27): the shim compiles, the harness taps "Allow" on the
   notification prompt and notifications come back authorized. AlarmKit came back "denied" with no prompt, twice: the
   iOS 27 simulator does not show AlarmKit's prompt (developer forums thread 849449; switching it on in Settings works
-  there). Still unverified: the Settings fallback (`settings_switch_on`: the link Settings may take, the "Apps" row,
-  the app's row, a switch whose label contains "Alarm"), written without seeing iOS 27's Settings. When it fails the
-  log lists the labels Settings showed; fix `SETTINGS_URLS` / `ALARM_SWITCH_TEXT` from those. Developer forums thread
+  there). Still unverified: the Settings fallback (`settings_switch_on`: the "Apps" row, the app's row, a switch whose
+  label contains "Alarm"), written without seeing iOS 27's Settings. When it fails the log lists the labels Settings
+  showed; fix `_walk_to_app_page` / `ALARM_SWITCH_TEXT` from those. Run 49494585390 found that neither
+  `settings-navigation://` nor `App-prefs:` opens an app's page from `simctl openurl` (the first fails with 115), and
+  that WebDriverAgent's session goes stale once the app it began on is closed (`SimulatorDriver.wda_new_session`). Developer forums thread
   806998 also reports that AlarmKit alarms do not fire on a locked simulator (iOS 26.1 and 26.2 betas).
 - `th versionmock` / `th test version-check` (`harness/versionmock.py`, `harness/shims/THVersionMock.m`, 2026-11-23,
   for nightscout/Trio#1798's blacklist entries by branch and SHA): written in a Linux session with no Mac. Checked: the
