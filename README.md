@@ -405,7 +405,7 @@ banners, nothing on the lock screen and no iOS 26 alarm (Trio's critical alerts 
 would, and taps "Allow" on the prompts. The grant is real and stays until the app is uninstalled.
 
 ```bash
-th permissions grant                       # alert, sound, badge + AlarmKit; exit 1 unless all were granted
+th permissions grant                       # alert, sound, badge + AlarmKit (via Settings if no prompt); exit 1 unless all granted
 th permissions grant --notifications alert,sound,badge,criticalAlert --no-alarmkit
 th permissions status [--json]             # what iOS answered: notifications, each setting, alarmkit
 ```
@@ -416,6 +416,11 @@ th permissions status [--json]             # what iOS answered: notifications, e
 - The shim goes into that one launch only (`SIMCTL_CHILD_DYLD_INSERT_LIBRARIES`, joined with `th versionmock`'s and
   ImpossiBLE's), is inert without its config in the app's data container (`Library/th-permissions/`), and writes
   `status.json` there. It does not ask AlarmKit for an app without `NSAlarmKitUsageDescription`.
+- AlarmKit on the iOS 27 simulator: iOS answers the request with "denied" and never shows its prompt (a real phone
+  shows it). Switching the permission on in the Settings app works, so when AlarmKit comes back denied the harness opens
+  Settings > Apps > the app, turns its alarm switch on, closes Settings and launches the app with the shim once more to
+  read the new answer (`status` then says `alarmkit authorized (switched on in Settings)`). `--no-settings` skips this.
+  The step records a `permissions-settings` screenshot; when it finds no row or switch, the log lists what Settings showed.
 - Simulator only: on a phone, allow the prompts by hand (or walk onboarding).
 
 ## CLI overview (`./trio-test-harness --help`; `th` = short alias in `bin/`)

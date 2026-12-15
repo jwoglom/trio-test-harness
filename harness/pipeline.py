@@ -303,6 +303,14 @@ def answer_permissions(drv, bi, run, cfg: dict) -> None:
         st = PM.answer_prompts(drv, bi.bundle_id, cfg, F, run)
     finally:
         PM.disarm(drv, bi.bundle_id)
+    if PM.needs_settings(st, cfg):
+        # the iOS 27 simulator denies AlarmKit without its prompt; its switch in Settings still works
+        log(f"permissions: {PM.describe(st)}; switching AlarmKit on in Settings")
+        try:
+            st = PM.merge_settings(st, PM.grant_in_settings(drv, bi.bundle_id, F, run))
+        except HarnessError as e:
+            log(f"permissions: Settings did not switch AlarmKit on: {e}")
+            drv.launch(bi.bundle_id)
     note = PM.describe(st)
     log(f"permissions: {note}")
     run.update_meta(permissions=st)

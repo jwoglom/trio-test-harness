@@ -351,7 +351,8 @@ def cmd_permissions(args):
             r = None
         cfg_notifications = PM.parse_notifications(args.notifications)
         st = PM.grant(drv, bundle, _app().flows, r, notifications=cfg_notifications,
-                      alarmkit=not args.no_alarmkit, timeout=args.timeout, relaunch=not args.no_relaunch)
+                      alarmkit=not args.no_alarmkit, timeout=args.timeout, relaunch=not args.no_relaunch,
+                      settings=not args.no_settings)
         cfg = PM.config(cfg_notifications, not args.no_alarmkit)
         ok = PM.granted(st, cfg)
         print(("granted: " if ok else "NOT granted: ") + PM.describe(st))
@@ -2153,6 +2154,9 @@ def build_parser() -> argparse.ArgumentParser:
     pgr.add_argument("--no-alarmkit", action="store_true", help="do not ask for AlarmKit (iOS 26 alarms)")
     pgr.add_argument("--timeout", type=float, default=60.0, help="seconds to wait for iOS's answers (default 60)")
     pgr.add_argument("--no-relaunch", action="store_true", help="leave the app running with the shim loaded")
+    pgr.add_argument("--no-settings", action="store_true",
+                     help="when AlarmKit comes back denied without a prompt (the iOS 27 simulator), leave it denied "
+                          "instead of switching it on in the Settings app")
     pgr.add_argument("--run", help="record into this run (default: $TH_RUN / the current run)")
     pst = pms.add_parser("status", help="what iOS last answered, as the shim saw it")
     pst.add_argument("--json", action="store_true")

@@ -376,13 +376,13 @@ app and the pump as inputs.
 ## Still unverified
 - `th permissions` / `trio-test-e2e --permissions` (`harness/permissions.py`, `harness/shims/THPermissions.swift`,
   2026-12-15): grants notification and AlarmKit permission on the simulator, which a pre-seeded onboarding never asks
-  for (two Trio agentic runs could not see a notification banner or an alarm for that reason). Written in a Linux
-  session with no Mac. Checked: the Python side with unit tests (`tests/test_permissions.py`: options, arm/disarm,
-  launch env, waiting for the answer, when the pipeline grants). Never run: compiling the Swift shim and its C load
-  hook with `xcrun swiftc`, the shim's `didBecomeActive` hook in a SwiftUI app, whether `AlarmManager.requestAuthorization`
-  shows a prompt in the simulator, and whether WebDriverAgent or OCR finds the prompts' "Allow". First thing to do on
-  the Mac: `th permissions build`, then `th permissions grant` with Trio installed (onboarding pre-seeded), and
-  `th logs device --since 2m` / Console for `[th-permissions]` lines if it says no answer.
+  for. Checked on the Mac (Actions run 49487730097, Xcode 27): the shim compiles, the harness taps "Allow" on the
+  notification prompt and notifications come back authorized. AlarmKit came back "denied" with no prompt, twice: the
+  iOS 27 simulator does not show AlarmKit's prompt (developer forums thread 849449; switching it on in Settings works
+  there). Still unverified: the Settings fallback (`settings_switch_on`: the link Settings may take, the "Apps" row,
+  the app's row, a switch whose label contains "Alarm"), written without seeing iOS 27's Settings. When it fails the
+  log lists the labels Settings showed; fix `SETTINGS_URLS` / `ALARM_SWITCH_TEXT` from those. Developer forums thread
+  806998 also reports that AlarmKit alarms do not fire on a locked simulator (iOS 26.1 and 26.2 betas).
 - `th versionmock` / `th test version-check` (`harness/versionmock.py`, `harness/shims/THVersionMock.m`, 2026-11-23,
   for nightscout/Trio#1798's blacklist entries by branch and SHA): written in a Linux session with no Mac. Checked: the
   Python side with unit tests (config, CLI options, container sync, launch env, alert reading, and the scenario file's

@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from harness import cli, permissions as PM, pipeline
+from harness.driver import UINode
 from harness.util import HarnessError
 
 BUNDLE = "org.example.trio"
@@ -163,6 +164,126 @@ class Grant(TempState):
         self.assertFalse((PM.container_dir(self.sim, BUNDLE) / "config.json").exists())
 
 
+def node(label, y, role="Cell", value=""):
+    return UINode(label=label, value=value, identifier="", role=role, enabled=True, x=0, y=y, w=1000, h=100)
+
+
+class FakeSettings:
+    """The Settings app as screens: its top list, Apps, and the app's page with an AlarmKit switch."""
+    udid = "SIM"
+
+    def __init__(self, *, links=False, switch_label="Alarms", has_row=True):
+        self.screen, self.switch_on, self.links = None, False, links
+        self.switch_label, self.has_row, self.calls = switch_label, has_row, []
+
+    def _simctl(self, args, **kw):
+        self.calls.append(args)
+        if args[0] == "launch" and args[2] == PM.SETTINGS_BUNDLE:
+            self.screen = "root"
+        if args[0] == "terminate" and args[2] == PM.SETTINGS_BUNDLE:
+            self.screen = None
+        return mock.Mock(stdout='{\n    CFBundleDisplayName = Trio;\n    CFBundleName = "Trio";\n}', returncode=0)
+
+    def open_url(self, url):
+        if not self.links:
+            raise HarnessError("simctl openurl: no app for this URL")
+        self.screen = "app"
+
+    def nodes(self):
+        if self.screen == "root":
+            return [node("General", 300), node("Apps", 900)]
+        if self.screen == "apps":
+            return [node("Search", 150, role="SearchField")] + ([node("Trio", 700)] if self.has_row else [])
+        if self.screen == "app":
+            return [node("Notifications", 400),
+                    node(self.switch_label, 600, role="Switch", value="1" if self.switch_on else "0")]
+        return []
+
+    def ui_tree(self):
+        return self.nodes()
+
+    def find(self, text, exact=False, role=None):
+        return [n for n in self.nodes() if n.matches(text, exact=exact)]
+
+    def screen_size(self):
+        return 1000, 2000
+
+    def tap(self, x, y):
+        hit = next((n for n in self.nodes() if n.y <= y < n.y + n.h), None)
+        if not hit:
+            return
+        if self.screen == "root" and hit.label == "Apps":
+            self.screen = "apps"
+        elif self.screen == "apps" and hit.label == "Trio":
+            self.screen = "app"
+        elif self.screen == "app" and "switch" in hit.role.lower() and x > 900:
+            self.switch_on = not self.switch_on
+
+    def tap_element(self, text):
+        return None
+
+    def scroll(self, direction="down", amount=0.5):
+        pass
+
+    def type_text(self, text):
+        pass
+
+    def screenshot(self, path):
+        return path
+
+
+class SettingsFallback(TempState):
+    def test_needs_settings(self):
+        cfg = PM.config(["alert"], True)
+        self.assertTrue(PM.needs_settings({"notifications": "authorized", "alarmkit": "denied"}, cfg))
+        self.assertFalse(PM.needs_settings({"alarmkit": "authorized"}, cfg))
+        self.assertFalse(PM.needs_settings({"alarmkit": "denied"}, PM.config(["alert"], False)))
+        self.assertFalse(PM.needs_settings(None, cfg))
+
+    def test_display_name(self):
+        self.assertEqual(PM.display_name(FakeSettings(), BUNDLE), "Trio")
+
+    def test_walks_to_the_switch_and_turns_it_on(self):
+        drv = FakeSettings()
+        self.assertTrue(PM.settings_switch_on(drv, BUNDLE))
+        self.assertTrue(drv.switch_on)
+        self.assertEqual(drv.calls[-1], ["terminate", "SIM", PM.SETTINGS_BUNDLE])     # Settings closed after
+
+    def test_takes_the_link_when_settings_knows_it(self):
+        drv = FakeSettings(links=True, switch_label="Alarms & Timers")
+        self.assertTrue(PM.settings_switch_on(drv, BUNDLE))
+        self.assertTrue(drv.switch_on)
+
+    def test_leaves_a_switch_that_is_already_on(self):
+        drv = FakeSettings()
+        drv.switch_on = True
+        self.assertTrue(PM.settings_switch_on(drv, BUNDLE))
+        self.assertTrue(drv.switch_on)
+
+    def test_fails_without_the_app_row_or_the_switch(self):
+        self.assertFalse(PM.settings_switch_on(FakeSettings(has_row=False), BUNDLE))
+        self.assertFalse(PM.settings_switch_on(FakeSettings(switch_label="Live Activities"), BUNDLE))
+
+    def test_merge_settings(self):
+        first = {"notifications": "authorized", "alarmkit": "denied", "errors": ["alarmkit: x"]}
+        out = PM.merge_settings(first, {"notifications": "authorized", "alarmkit": "authorized", "errors": []})
+        self.assertEqual((out["alarmkit"], out["alarmkit_via"], out["errors"]), ("authorized", "settings", []))
+        self.assertIn("switched on in Settings", PM.describe(out))
+        self.assertIs(PM.merge_settings(first, None), first)
+
+    def test_grant_falls_back_to_settings(self):
+        denied = dict(GRANTED_STATUS, alarmkit="denied")
+        flows = FakeFlows(self.sim, denied)
+        with mock.patch.object(PM, "grant_in_settings", return_value=GRANTED_STATUS) as gis:
+            st = PM.grant(self.sim, BUNDLE, flows)
+        gis.assert_called_once()
+        self.assertEqual((st["alarmkit"], st["alarmkit_via"]), ("authorized", "settings"))
+        with mock.patch.object(PM, "grant_in_settings") as gis:
+            st = PM.grant(self.sim, BUNDLE, FakeFlows(self.sim, denied), settings=False)
+        gis.assert_not_called()
+        self.assertEqual(st["alarmkit"], "denied")
+
+
 class Pipeline(unittest.TestCase):
     def args(self, **kw):
         base = {"target": "sim", "onboarding": "preseed", "permissions": "auto"}
@@ -190,6 +311,7 @@ class Cli(unittest.TestCase):
         self.assertIs(a.fn, cli.cmd_permissions)
         self.assertEqual(parse("permissions", "status", "--json").sub, "status")
         self.assertEqual(parse("permissions", "build").sub, "build")
+        self.assertTrue(parse("permissions", "grant", "--no-settings").no_settings)
 
 
 if __name__ == "__main__":
