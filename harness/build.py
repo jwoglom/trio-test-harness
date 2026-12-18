@@ -326,7 +326,9 @@ def resolve_pr(pr: str, app: "str | apps.App | None" = None) -> tuple[str, int]:
 
 def submodule_override(spec: str, src: Path) -> SubmoduleOverride:
     """--submodule spec -> override. Besides NAME@REF / NAME=URL#REF, accepts a submodule PR
-    (URL or owner/repo#N) and owner/repo@BRANCH; the submodule is found in .gitmodules by repo name."""
+    (URL or owner/repo#N) and owner/repo@BRANCH; the submodule is found in .gitmodules by repo name.
+    A PR or branch of another repo of that name (a fork) is fetched from that repo: a PR's pull/N/head
+    is on the repo it was opened on, and the submodule's origin has its own, unrelated PR N."""
     spec = link_as_spec(spec)
     pr = re.match(r"^(?:https://github\.com/)?([\w.-]+/[\w.-]+)(?:/pull/|#)(\d+)/?$", spec)
     branch = None if pr else re.match(r"^([\w.-]+/[\w.-]+)@(.+)$", spec)
@@ -337,9 +339,9 @@ def submodule_override(spec: str, src: Path) -> SubmoduleOverride:
     mods = _parse_gitmodules(gm.read_text()) if gm.exists() else {}
     for name, m in mods.items():
         if _repo_name(m.get("url", "")) == _repo_name(slug):
-            # owner/repo@ref names the repo: a fork's branch or commit is fetched from that fork
+            # owner/repo names the repo: a fork's PR, branch or commit is fetched from that fork
             same = _gh_slug(m.get("url", "")) == _gh_slug(_gh_repo_url(slug))
-            return SubmoduleOverride(name, ref, None if pr or same else _gh_repo_url(slug),
+            return SubmoduleOverride(name, ref, None if same else _gh_repo_url(slug),
                                      f"{slug}#{pr.group(2)}" if pr else None)
     raise HarnessError(f"{slug} is not a submodule of the checkout at {src} ({', '.join(sorted(mods)) or 'none'})")
 
