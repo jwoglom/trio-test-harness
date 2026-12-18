@@ -97,7 +97,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--comment", action="store_true", help="post the report as a PR comment")
     p.add_argument("--sim-device", metavar="NAME", help='simulator device (default "iPhone 17")')
     p.add_argument("--sim-runtime", metavar="NAME", help='e.g. "iOS 26.3" (default: newest installed)')
-    p.add_argument("--xcode", metavar="VERSION", help="Xcode version (default 26.2)")
+    p.add_argument("--xcode", metavar="VERSION", help="Xcode version (default 27.0)")
     p.add_argument("--combined", action="store_true",
                    help="start \"Combined e2e\" (e2e.yml, the app and the pump as inputs) instead of the app's and pump's own "
                         "workflow. A blank branch is then the harness's default (dev; Loop: feat/tandem-closed-beta), not "

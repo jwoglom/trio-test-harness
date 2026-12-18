@@ -227,6 +227,7 @@ def stage_launch(args, bi, run):
             log(f"Face ID not enrolled: {e}")
         if args.onboarding == "preseed":
             F.preseed_simulator(drv, bi.bundle_id)
+        perms = arm_permissions(args, drv, bi)
         from . import pod as P
         if args.pump == "faketandem":
             stage_faketandem(args, drv, bi, run)
@@ -251,6 +252,8 @@ def stage_launch(args, bi, run):
             # theirs (harness/watchlink.py); never fails the launch
             from . import watchlink
             watchlink.save_snapshot(run, "start")
+        if perms:
+            answer_permissions(drv, bi, run, perms)
     elif args.target == "rooted-vnc":
         from . import devices as D
         drv.unlock()
@@ -268,6 +271,56 @@ def stage_launch(args, bi, run):
     time.sleep(6)
     F.step(run, drv, "launch", f"{app.name} launched")
     return drv
+
+
+def wants_permissions(args) -> bool:
+    """--permissions auto grants on the simulator when onboarding is pre-seeded and the app does not ask for its
+    permissions after that (Trio: a walked onboarding asks for notification and alarm permission, and the walk allows
+    them; a pre-seeded one never does. Loop asks after a pre-seeded onboarding too, and stage_home answers it)."""
+    mode = getattr(args, "permissions", "auto")
+    if args.target != "sim" or mode == "skip":
+        return False
+    return mode == "grant" or (args.onboarding == "preseed" and not _app().flows.PROMPTS_AFTER_PRESEED)
+
+
+def arm_permissions(args, drv, bi) -> dict | None:
+    """Before the launch: have it load the shim that asks for notification and alarm permission
+    (harness/permissions.py). None when this run does not grant them or the shim cannot be set up."""
+    if not wants_permissions(args):
+        return None
+    from . import permissions as PM
+    cfg = PM.config(PM.DEFAULT_NOTIFICATIONS, alarmkit=True)
+    try:
+        PM.shim_path()
+        PM.arm(drv, bi.bundle_id, cfg)
+    except HarnessError as e:
+        log(f"permissions: not granting notification and alarm permission: {e}")
+        PM.disarm(drv, bi.bundle_id)
+        return None
+    return cfg
+
+
+def answer_permissions(drv, bi, run, cfg: dict) -> None:
+    """After the launch: allow the prompts the shim raised, record what iOS answered, and launch without it from now."""
+    from . import permissions as PM
+    F = _app().flows
+    try:
+        st = PM.answer_prompts(drv, bi.bundle_id, cfg, F, run)
+    finally:
+        PM.disarm(drv, bi.bundle_id)
+    if PM.needs_settings(st, cfg):
+        # the iOS 27 simulator denies AlarmKit without its prompt; its switch in Settings still works
+        log(f"permissions: {PM.describe(st)}; switching AlarmKit on in Settings")
+        try:
+            st = PM.merge_settings(st, PM.grant_in_settings(drv, bi.bundle_id, F, run, app_name=_app().name))
+        except HarnessError as e:
+            log(f"permissions: Settings did not switch AlarmKit on: {e}")
+            drv.launch(bi.bundle_id)
+            PM._new_wda_session(drv)
+    note = PM.describe(st)
+    log(f"permissions: {note}")
+    run.update_meta(permissions=st)
+    F.step(run, drv, "permissions", ("Granted: " if PM.granted(st, cfg) else "NOT granted: ") + note)
 
 
 def stage_home(args, drv, run) -> None:
@@ -679,6 +732,10 @@ def main(argv=None) -> int:
     p.add_argument("--clean", action="store_true"); p.add_argument("--no-fetch", action="store_true")
     p.add_argument("--reinstall", action="store_true", default=True)
     p.add_argument("--onboarding", choices=["preseed", "walk"], default="preseed")
+    p.add_argument("--permissions", choices=["auto", "grant", "skip"], default="auto",
+                   help="simulator: grant the app notification and alarm (AlarmKit) permission at launch, allowing "
+                        "the iOS prompts (harness/permissions.py); auto = when onboarding is pre-seeded, which never "
+                        "asks for them")
     p.add_argument("--devices", choices=["phone", "phone+watch", "auto"], default="phone",
                    help="phone (default): the iPhone app only. phone+watch: also a watch simulator paired with the "
                         "phone, the app's Watch app on it and the watch input agent, for `th --target watch ...` "

@@ -39,7 +39,8 @@ Rules:
 - Stay inside Loop: do not change iOS settings, uninstall apps, or pair real Bluetooth devices.
 - Do not publish Artifacts, post PR comments, push, or change the LoopWorkspace checkout; the web UI handles reporting.
 - If part of the PR truly needs hardware (BLE pairing, a physical pump/sensor), say so and record what you could check.
-- Stay within the time limit; prefer a few well-evidenced checks over many shallow ones.
+- You have {minutes} minutes. Plan to give your final answer within them, and prefer a few well-evidenced checks
+  over many shallow ones.
 
 Your final message is shown in the web UI as "Agent findings": markdown with the verdict, what you exercised
 (with screenshot names), what you could not, and any bugs or regressions found.

@@ -326,7 +326,9 @@ def resolve_pr(pr: str, app: "str | apps.App | None" = None) -> tuple[str, int]:
 
 def submodule_override(spec: str, src: Path) -> SubmoduleOverride:
     """--submodule spec -> override. Besides NAME@REF / NAME=URL#REF, accepts a submodule PR
-    (URL or owner/repo#N) and owner/repo@BRANCH; the submodule is found in .gitmodules by repo name."""
+    (URL or owner/repo#N) and owner/repo@BRANCH; the submodule is found in .gitmodules by repo name.
+    A PR or branch of another repo of that name (a fork) is fetched from that repo: a PR's pull/N/head
+    is on the repo it was opened on, and the submodule's origin has its own, unrelated PR N."""
     spec = link_as_spec(spec)
     pr = re.match(r"^(?:https://github\.com/)?([\w.-]+/[\w.-]+)(?:/pull/|#)(\d+)/?$", spec)
     branch = None if pr else re.match(r"^([\w.-]+/[\w.-]+)@(.+)$", spec)
@@ -337,9 +339,9 @@ def submodule_override(spec: str, src: Path) -> SubmoduleOverride:
     mods = _parse_gitmodules(gm.read_text()) if gm.exists() else {}
     for name, m in mods.items():
         if _repo_name(m.get("url", "")) == _repo_name(slug):
-            # owner/repo@ref names the repo: a fork's branch or commit is fetched from that fork
+            # owner/repo names the repo: a fork's PR, branch or commit is fetched from that fork
             same = _gh_slug(m.get("url", "")) == _gh_slug(_gh_repo_url(slug))
-            return SubmoduleOverride(name, ref, None if pr or same else _gh_repo_url(slug),
+            return SubmoduleOverride(name, ref, None if same else _gh_repo_url(slug),
                                      f"{slug}#{pr.group(2)}" if pr else None)
     raise HarnessError(f"{slug} is not a submodule of the checkout at {src} ({', '.join(sorted(mods)) or 'none'})")
 
@@ -996,6 +998,24 @@ def links_thread_sanitizer(app_path: Path) -> bool:
 
 # `path:line:col: error: …`, `xcodebuild: error: …`, `error: …`; not a quoted source line such as `var error: Error?`.
 DIAGNOSTIC_ERROR = re.compile(r"(?:^|: )error: ")
+# actool's "unable to open dependencies file (…/assetcatalog_dependencies_thinned)" names no cause: it follows a failed
+# asset catalog step, typically icontool failing on an Icon Composer .icon file (a file saved by a newer Icon Composer
+# than this Xcode's), and only actool's warnings say so. Those warnings go into the failure message with the error.
+ASSET_CATALOG_ERROR = "assetcatalog_dependencies"
+ASSET_CATALOG_WARNING = re.compile(r"(?:^|: )warning: .*(?:icon|actool|asset ?catalog)", re.I)
+
+
+def build_failure_lines(lines: list[str], xcode_app: str | None = None) -> list[str]:
+    """The lines of a failed xcodebuild log that go into the failure message: its errors (the last 20), and when an
+    asset catalog error names no cause, actool's warnings before them and a hint about the Xcode version."""
+    errs = [l for l in lines if DIAGNOSTIC_ERROR.search(l)][-20:]
+    if not any(ASSET_CATALOG_ERROR in l for l in errs):
+        return errs
+    warnings = list(dict.fromkeys(l for l in lines if ASSET_CATALOG_WARNING.search(l)))[-10:]
+    hint = ("hint: the asset catalog step failed. If the app has Icon Composer .icon files, this Xcode "
+            f"({Path(xcode_app).name if xcode_app else 'TH_XCODE_APP'}) may be older than the Icon Composer that saved "
+            "them; build with the Xcode the app's own CI uses.")
+    return [*warnings, *errs, hint]
 
 
 class BuildTimeout(HarnessError):
@@ -1096,7 +1116,8 @@ def _build(src: Path, target: str, *, configuration: str = "Debug", clean: bool 
             tail.append(line)
             if len(tail) > 60:
                 tail.pop(0)
-            if stream or DIAGNOSTIC_ERROR.search(line) or re.search(r"BUILD SUCCEEDED|BUILD FAILED|\*\* ", line):
+            if (stream or DIAGNOSTIC_ERROR.search(line) or ASSET_CATALOG_WARNING.search(line)
+                    or re.search(r"BUILD SUCCEEDED|BUILD FAILED|\*\* ", line)):
                 print(line.rstrip(), flush=True)
         p.wait()
         if timer:
@@ -1104,8 +1125,8 @@ def _build(src: Path, target: str, *, configuration: str = "Debug", clean: bool 
     if timed_out:
         raise BuildTimeout(f"xcodebuild stopped after {timeout / 60:.0f} min; full log: {log_path}")
     if p.returncode != 0:
-        errs = [l for l in Path(log_path).read_text().splitlines() if DIAGNOSTIC_ERROR.search(l)]
-        raise HarnessError("xcodebuild failed. Errors:\n" + "\n".join(errs[-20:]) + f"\nfull log: {log_path}")
+        errs = build_failure_lines(Path(log_path).read_text().splitlines(), CONFIG.get("TH_XCODE_APP"))
+        raise HarnessError("xcodebuild failed. Errors:\n" + "\n".join(errs) + f"\nfull log: {log_path}")
     app_path = dd / "Build" / "Products" / products / a.product
     if not app_path.exists():
         raise HarnessError(f"build succeeded but {app_path} is missing")

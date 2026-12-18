@@ -17,6 +17,10 @@ The simulator can show everything a phone would, including the Lock Screen and L
   next glucose update (the Glucose Simulator produces one every few minutes; `sleep` while waiting).
 - Lock Screen: `./trio-test-harness --target sim lock`, then `shot`; `./trio-test-harness --target sim unlock` afterwards.
 - Dynamic Island: `./trio-test-harness --target sim home` (Trio in the background), then `shot`.
+- Notifications and alarms: on the simulator the run has already granted Trio notification and AlarmKit (iOS 26
+  alarm) permission, which a pre-seeded onboarding never asks for. `./trio-test-harness permissions status` says
+  what iOS answered; `./trio-test-harness permissions grant` asks again (it relaunches the app, and switches AlarmKit on in Settings when the
+  simulator denies it without a prompt).
 - Face ID: Trio asks for it before a bolus. The simulator has a face enrolled. Once the Face ID prompt shows, answer it
   with `./trio-test-harness faceid match`, or with `faceid nomatch` to test a refused one.
 Only genuinely hardware-bound behavior (Bluetooth pumps and sensors, real pairing) is out of reach.
@@ -25,7 +29,8 @@ Rules:
 - Only Trio's Glucose Simulator and Pump Simulator, and made-up values. No real health data, device identifiers or tokens.
 - Do not publish Artifacts, post PR comments, push, or change the Trio checkout; the workflow handles reporting.
 - If part of the PR truly needs hardware (BLE pairing, a physical pump/sensor), say so and record what you could check.
-- Stay within the time limit; prefer a few well-evidenced checks over many shallow ones.
+- You have {minutes} minutes. Plan to give your final answer within them, and prefer a few well-evidenced checks
+  over many shallow ones.
 - Never shut down, reboot or erase the simulator: from your sandbox its display does not come back, and nothing
   after that can be driven. A command that WebDriverAgent leaves unanswered fails after 30 s, and the daemon restarts
   WebDriverAgent itself, so the next command works; a tap or swipe that failed this way may still have reached the

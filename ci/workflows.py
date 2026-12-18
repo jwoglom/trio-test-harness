@@ -143,7 +143,7 @@ def inputs(app: str, pump: str) -> list[tuple[str, dict]]:
         ("post_comment", {"description": "Post PR comment", "type": "boolean", "default": False}),
         ("sim_device", {"description": "Simulator device", "type": "string", "default": "iPhone 17"}),
         ("sim_runtime", {"description": "Simulator runtime, e.g. iOS 26.3 (blank: newest installed)", "type": "string"}),
-        ("xcode", {"description": "Xcode", "type": "choice", "options": ["26.2"], "default": "26.2"}),
+        ("xcode", {"description": "Xcode", "type": "choice", "options": ["26.2", "27.0"], "default": "27.0"}),
     ]
     return out
 

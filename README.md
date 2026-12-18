@@ -38,7 +38,7 @@ machine that tests Loop by default. What differs between the apps is in `harness
 | Bundle id, app group | `org.nightscout.<team>.trio`, `group.<bundle>.trio-app-group` | `com.<team>.loopkit.Loop`, `group.<bundle>Group`; `MAIN_APP_BUNDLE_IDENTIFIER` is written out, since an ad hoc build clears the `DEVELOPMENT_TEAM` Loop derives it from |
 | Skip onboarding, simulator | `Documents/onboardingCompleted.plist` | the app group's preferences: `OnboardingManager.IsComplete` and LoopOnboarding's mock therapy settings, as the legacy keys Loop migrates at launch; then the simulator's `cfprefsd` is restarted |
 | Skip onboarding, phone | flags over SSH | holding the welcome screen's logo for 2 s (LoopOnboarding's own skip, with the same mock settings) |
-| After onboarding | the home screen | prompts for notifications, Apple Health ("Turn On All", "Allow") and Bluetooth, which `walk_onboarding` answers |
+| After onboarding | the home screen (notification and alarm permission granted by `th permissions`) | prompts for notifications, Apple Health ("Turn On All", "Allow") and Bluetooth, which `walk_onboarding` answers |
 | Fake devices | Glucose Simulator + Pump Simulator, from the home header | CGM Simulator + Pump Simulator, from the HUD's "Add CGM" / "Add Pump" (else Settings); a new CGM Simulator has no glucose model, so on the simulator the smoke stage gives it a sine curve |
 | `th logs` | trio, tandem, device, watch | tandem, device |
 | `th docs` | https://triodocs.org | LoopDocs, https://loopkit.github.io/loopdocs/ |
@@ -64,7 +64,7 @@ and `watch_model` dropdowns, `trio-test-ci --devices … --watch-model 40mm`, th
 (Haiku through `claude -p`, `TH_SCOPE_MODEL`) whether the change can alter anything the watch shows or does, from every PR
 of the run: the app's (Trio or LoopWorkspace), the submodule PR, other submodule PRs and cherry-picked PRs, with their
 titles, descriptions and changed files (`harness/watchscope.py`, ~10 s); without Claude the changed paths decide. The
-answer and its reason go into `pr.md` and `run.json`. In CI, auto needs `CLAUDE_CODE_OAUTH_TOKEN` in the build step too.
+answer and its reason go into `pr.md` and `run.json`. In CI, auto needs `ANTHROPIC_API_KEY` in the build step too.
 With the watch, `trio-test-e2e` does the setup on the watch model's own **phone + watch
 pair**: `TrioHarness (<model>)` and `TrioHarnessWatch (<model>)` (`TH_WATCH_SIM_DEVICE`, default Apple Watch Series 11
 (46mm); `TH_WATCH_SIM_RUNTIME`), created on first use and paired once, while both are shut down (`simctl pair`: Xcode ships
@@ -401,12 +401,40 @@ Mode, and the phone unlocked while installing. Install only — driving the phon
 - Terminal granted Accessibility + Screen Recording. `th device mirror-status` shows the window; `th --target iphone-usb shot` captures it.
 - Installing needs a properly signed build (`TH_DEVELOPER_TEAM`) and Developer Mode on the phone; onboarding is walked (no root to pre-seed).
 
+## Notification and alarm permission (`th permissions`)
+
+A simulator cannot be told to grant an app notification or AlarmKit permission (`xcrun simctl privacy` covers
+neither), and a pre-seeded Trio onboarding skips the step that asks for them, so a run used to have no notification
+banners, nothing on the lock screen and no iOS 26 alarm (Trio's critical alerts then fall back to in-app audio).
+`th permissions grant` relaunches the app with a shim (`harness/shims/THPermissions.swift`, compiled on first use with
+`xcrun swiftc` for this Mac's simulator architecture) that asks iOS for both once the app is active, the way onboarding
+would, and taps "Allow" on the prompts. The grant is real and stays until the app is uninstalled.
+
+```bash
+th permissions grant                       # alert, sound, badge + AlarmKit (via Settings if no prompt); exit 1 unless all granted
+th permissions grant --notifications alert,sound,badge,criticalAlert --no-alarmkit
+th permissions status [--json]             # what iOS answered: notifications, each setting, alarmkit
+```
+
+- `trio-test-e2e --permissions auto|grant|skip`: `auto` (the default) does this at the launch stage on the simulator
+  whenever onboarding is pre-seeded and the app does not ask after that (Trio; Loop asks for its own after a pre-seeded
+  onboarding, which `stage_home` answers). The run records the answer as a `permissions` step and in its meta.
+- The shim goes into that one launch only (`SIMCTL_CHILD_DYLD_INSERT_LIBRARIES`, joined with `th versionmock`'s and
+  ImpossiBLE's), is inert without its config in the app's data container (`Library/th-permissions/`), and writes
+  `status.json` there. It does not ask AlarmKit for an app without `NSAlarmKitUsageDescription`.
+- AlarmKit on the iOS 27 simulator: iOS answers the request with "denied" and never shows its prompt (a real phone
+  shows it). Switching the permission on in the Settings app works, so when AlarmKit comes back denied the harness opens
+  Settings > Apps > the app, turns its alarm switch on, closes Settings and launches the app with the shim once more to
+  read the new answer (`status` then says `alarmkit authorized (switched on in Settings)`). `--no-settings` skips this.
+  The step records a `permissions-settings` screenshot; when it finds no row or switch, the log lists what Settings showed.
+- Simulator only: on a phone, allow the prompts by hand (or walk onboarding).
+
 ## CLI overview (`./trio-test-harness --help`; `th` = short alias in `bin/`)
 `doctor` · `build` · `install` · `launch` · `sim {list,runtimes,install-runtime,boot,shutdown,erase,container,defaults,openurl}` ·
 `device {list,vnc-check,serve-ipa,wake,ssh,diag,vnc-restart,kill,apps}` · `faketandem {start,stop,seed,status,pairing,history,scenario,api,fault,clock,set,suspend,resume,alert,alarm,malfunction,reminder,cgmalert,cartridge,bolus,tempbasal,log,transport}` · `pod {start,stop,new,status,log,api,command,reservoir,age,alerts,fault,crash,ignore,hangup,fail-connects,library,o5data}` · `faceid {enroll,match,nomatch}` · `job run` · `daemon {start,stop,status,restart}` · `wda {build,start,stop,status}` · `watch {pair,status,agent}` · `shot` · `tap` · `swipe` · `drag` · `scroll` · `type` · `key [--count N]` · `home` · `crown` · `tap-text` · `find` ·
 `tree` · `wait-text` · `ocr` · `logs [trio|tandem|watch|all] [--count]` · `db {stores,tables,schema,query,exec}` · `oslog` · `crashes` · `files {ls,cat}` · `perf` · `run {new,current,use,note,finish,list,steps}` · `report {html,pr,markdown}` ·
 `flow {onboarding-walk,add-cgm-sim,add-pump-sim,add-pod,back-home,dismiss,at-home,tandem-feature-flags,tandem-feature-flag}` · `test {smoke,version-check}` ·
-`versionmock {set,check,log,show,reset,clear,build}`
+`versionmock {set,check,log,show,reset,clear,build}` · `permissions {grant,status,clear,build}`
 
 `--target`, `--app` and `--git-protocol` work before or after the subcommand (`th faketandem status --target sim`).
 `th wait N` waits; `th wait --until "logs trio --since 2m" --matches REGEX [--timeout N] [--every S]` re-runs a harness
@@ -590,6 +618,9 @@ gh workflow run loop-e2e-o5.yml -R jwoglom/trio-test-harness -f pump_setup=walk
   `pump_setup` and `pod_ref` (see "Omnipod on the pod emulator").
 - Every run then has Claude Code exercise what the PR describes (headless, sandboxed; prompt in `ci/agent-prompt.md`,
   live progress in its step log via `ci/agent-stream.py`), and a separate review pass pick the relevant screenshots.
+  When the agent's time limit is up, a hook (`ci/agent-deadline.py`) tells it after every tool call to wrap up and
+  give its final answer, and `th wait` ends there. A session that has not answered 5 minutes later is stopped, and the
+  run then has no findings (the web UI's job does the same).
 
 Results: job summary (`ci/summary.py`), an artifact with the run (screenshots, `steps.jsonl`, `report.html`), `report.html`
 on its own as an unzipped artifact (it embeds the screenshots), and optionally a PR comment from
@@ -599,7 +630,7 @@ attachment uploads only from user tokens, so for PRs in jwoglom's repos the scre
 who can read it) and the App posts the comment. Elsewhere, or if the upload fails, the comment has step captions and a
 link to the run instead.
 Secrets: `TRIO_E2E_APP_ID`, `TRIO_E2E_APP_KEY` (App with Contents: read,
-Pull requests: write) `CLAUDE_CODE_OAUTH_TOKEN`, and `TRIO_TEST_HARNESS_USER_PAT`. In CI the harness authenticates git with `TH_GIT_TOKEN` over
+Pull requests: write) `ANTHROPIC_API_KEY`, and `TRIO_TEST_HARNESS_USER_PAT`. In CI the harness authenticates git with `TH_GIT_TOKEN` over
 HTTPS instead of SSH (a token overrides `TH_GIT_PROTOCOL`), and uses the workers' git mirrors (`TH_GIT_MIRRORS`) and prebuilt WebDriverAgent
 (`TH_WDA_PREBUILT`).
 
