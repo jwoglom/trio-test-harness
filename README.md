@@ -94,6 +94,12 @@ are the watch's `com.apple.nano` `wornOnRightArm` / `invertUI`, text size UIKit'
 (`simctl ui content_size` refuses watchOS); apps read them at launch, so changing one relaunches the Watch app, never the
 simulator.
 
+The link between the two can drop in the middle of a run (docs/HANDOFF.md, "Watch pairing"): `th watch status` says
+whether it holds (`link:`), `th watch link` shows the evidence, and every CI and web UI run with the watch saves the
+simulators' WatchConnectivity system logs, the pair's state and the app's watch-session lines into the run's
+`watch-link/` (`th watch evidence`, `harness/watchlink.py`); a lost link shows as an environment problem in the
+report and the job summary, apart from the verdict.
+
 What the phone did with a Watch request is in `th logs trio --grep WatchManager`; the Watch app's own log reaches
 `th logs watch` only when the watch flushes it to the phone (every 3 minutes or 100 entries). The Trio Watch facts the
 agent relies on are in the `trio-ui-drive` skill.

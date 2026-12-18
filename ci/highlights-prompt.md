@@ -20,6 +20,10 @@ Task:
    instructions expect. Base this only on what you see in the images. Where the images contradict, or do not
    support, a claim in the notes or `agent-summary.md`, say so. If the evidence is thin, say that too.
 
+Steps `watch-link-lost`, `watch-link-never` and `blocked-by-environment` mean the test environment lost the link
+between the phone and the watch simulators: the checks after it did not run. The report shows that apart from your
+verdict; judge only what ran, and say in the summary which checks could not be made.
+
 The app only ever shows simulated data (Trio's Glucose Simulator, Loop's CGM Simulator, the Pump Simulator); do not
 treat values as health data.
 

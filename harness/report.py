@@ -154,13 +154,41 @@ def _md_to_html(md: str) -> str:
     return "".join(out)
 
 
+def environment_notes(run: Run) -> list[str]:
+    """The run's environment problem (a lost phone–watch link: harness/watchlink.py), apart from the PR's verdict."""
+    try:
+        from .watchlink import environment_notes as notes
+        return notes(run.meta, run.steps())
+    except Exception as e:  # noqa: BLE001 - the report renders without it
+        log(f"environment notes not read: {type(e).__name__}: {e}")
+        return []
+
+
+def _verdict_label(run: Run, hl: dict) -> str:
+    if hl.get("verdict") not in VERDICT_LABEL:
+        return "Highlights"
+    try:
+        from .watchlink import qualify_verdict
+        return qualify_verdict(VERDICT_LABEL[hl["verdict"]], run.meta, run.steps())
+    except Exception as e:  # noqa: BLE001 - the report renders without it
+        log(f"verdict label not qualified: {type(e).__name__}: {e}")
+        return VERDICT_LABEL[hl["verdict"]]
+
+
+def _env_html(env: list[str]) -> str:
+    if not env:
+        return ""
+    return ('<section class="env"><h2>⚠️ Environment problem (not the change under test)</h2><ul>'
+            + "".join(f"<li>{_inline_md(n)}</li>" for n in env) + "</ul></section>")
+
+
 def _highlights_html(run: Run, hl: dict) -> str:
     figs = "".join(
         f'<figure><div class="frame"><img src="{_thumb_b64(run.path / h["screenshot"])}" '
         f'alt="{html.escape(h.get("caption", ""))}"></div><figcaption><span>{html.escape(h.get("caption", ""))}</span>'
         f'</figcaption></figure>'
         for h in hl["highlights"])
-    return (f'<section class="highlights"><h2>{html.escape(VERDICT_LABEL.get(hl.get("verdict"), "Highlights"))}</h2>'
+    return (f'<section class="highlights"><h2>{html.escape(_verdict_label(run, hl))}</h2>'
             f'<div class="prose">{_md_to_html(hl["summary"])}</div><div class="hl-grid">{figs}</div></section>'
             '<div class="spacer"></div><hr><div class="spacer"></div><h2>All steps</h2>')
 
@@ -182,6 +210,7 @@ def render_html(run: Run, out: Path | None = None) -> Path:
     git = build.get("git", {}) if isinstance(build, dict) else {}
     status = meta.get("status", "running")
     color = {"passed": "#1a7f37", "failed": "#cf222e"}.get(status, "#9a6700")
+    env = environment_notes(run)
     cards = []
     for i, s in enumerate(steps):
         prov = ' class="provisioning"' if hide_a <= i < hide_b else ""
@@ -210,20 +239,26 @@ def render_html(run: Run, out: Path | None = None) -> Path:
                                                  for c in (git.get("cherry_picks") or []) + (git.get("submodule_cherry_picks") or []))))
     if hide_b > hide_a:
         facts.append(("Setup", f"{hide_b - hide_a} simulated CGM and pump provisioning steps, collapsed under All steps"))
+    if env:
+        from .watchlink import environment_headline
+        facts.append(("Environment", f"⚠️ {environment_headline(meta, steps) or 'a problem'}: not the change under "
+                                     "test (the box below)"))
     fact_html = "".join(f"<dt>{html.escape(k)}</dt><dd>{html.escape(str(v))}</dd>" for k, v in facts)
     page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{html.escape(title)}</title>
 <style>
-:root{{--bg:#fff;--fg:#1f2328;--muted:#656d76;--card:#f6f8fa;--line:#d0d7de;--accent:{color}}}
-@media (prefers-color-scheme:dark){{:root:not([data-theme="light"]){{--bg:#0d1117;--fg:#e6edf3;--muted:#8d96a0;--card:#161b22;--line:#30363d}}}}
-:root[data-theme="dark"]{{--bg:#0d1117;--fg:#e6edf3;--muted:#8d96a0;--card:#161b22;--line:#30363d}}
+:root{{--bg:#fff;--fg:#1f2328;--muted:#656d76;--card:#f6f8fa;--line:#d0d7de;--accent:{color};--warn:#9a6700;--warnbg:#fff8c5}}
+@media (prefers-color-scheme:dark){{:root:not([data-theme="light"]){{--bg:#0d1117;--fg:#e6edf3;--muted:#8d96a0;--card:#161b22;--line:#30363d;--warn:#d29922;--warnbg:#272115}}}}
+:root[data-theme="dark"]{{--bg:#0d1117;--fg:#e6edf3;--muted:#8d96a0;--card:#161b22;--line:#30363d;--warn:#d29922;--warnbg:#272115}}
 body{{margin:0;padding:16px;background:var(--bg);color:var(--fg);font:15px/1.45 -apple-system,system-ui,sans-serif}}
 main{{max-width:1100px;margin:0 auto}}
 h1{{font-size:22px;margin:0 0 4px}} .status{{display:inline-block;padding:2px 10px;border-radius:999px;background:var(--accent);color:#fff;font-size:13px;font-weight:600;text-transform:uppercase}}
 dl{{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:16px 0;padding:12px 16px;background:var(--card);border:1px solid var(--line);border-radius:8px}}
 dt{{color:var(--muted)}} dd{{margin:0;word-break:break-word}}
 .summary{{margin:0 0 16px;white-space:pre-wrap}}
+.env{{margin:0 0 16px;padding:10px 16px;background:var(--warnbg);border:1px solid var(--warn);border-radius:8px}}
+.env h2{{font-size:16px;margin:0 0 6px;color:var(--warn)}} .env ul{{margin:0;padding-left:20px}} .env code{{font-size:13px}}
 .grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px}}
 .grid figcaption{{font-size:11px;padding:6px 7px}}
 .highlights h2{{font-size:19px;margin:8px 0}} .prose p,.prose ul{{margin:0 0 10px}} .prose code{{font-size:13px}}
@@ -240,6 +275,7 @@ figcaption{{padding:8px 10px;font-size:13px;display:flex;flex-direction:column;g
 <h1>{html.escape(title)}</h1><span class="status">{html.escape(status)}</span>
 <dl>{fact_html}</dl>
 <p class="summary">{html.escape(meta.get('summary',''))}</p>
+{_env_html(env)}
 {_highlights_html(run, hl) if (hl := load_highlights(run)) else ''}
 {'<input type="checkbox" id="show-prov" class="toggle"><label for="show-prov">Show provisioning steps (' + str(hide_b - hide_a) + ')</label>' if hide_b > hide_a else ''}
 <section class="grid">{''.join(cards)}</section>
@@ -314,11 +350,17 @@ def render_markdown(run: Run, *, columns: int = 3, max_shots: int | None = None,
         lines.append(f"- **Full report:** {artifact_url}")
     if meta.get("summary"):
         lines += ["", meta["summary"]]
+    env = environment_notes(run)
+    if env:
+        # apart from the verdict: what the test environment kept from running (harness/watchlink.py)
+        lines += ["", "> [!WARNING]", "> **Environment problem (not the change under test).** " + env[0]]
+        for n in env[1:]:
+            lines += [">", f"> {n}"]
     files: list[Path] = []
     hl = load_highlights(run)
     if hl:
         # The reviewer's pick: verdict, prose and the relevant screenshots; everything else stays in the run's report.
-        lines += ["", f"#### {VERDICT_LABEL.get(hl.get('verdict'), 'Highlights')}", "", hl["summary"], ""]
+        lines += ["", f"#### {_verdict_label(run, hl)}", "", hl["summary"], ""]
         cells = []
         for h in hl["highlights"]:
             shot = run.path / h["screenshot"]

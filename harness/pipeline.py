@@ -247,6 +247,11 @@ def stage_launch(args, bi, run):
         drv.launch(bi.bundle_id)
         from . import wda as W
         W.start(drv.udid)       # moves it when it runs on another phone (another watch pair)
+        if args.watch:
+            # the pair's state as the run starts, which `watch link` and the job's `watch evidence` compare with
+            # theirs (harness/watchlink.py); never fails the launch
+            from . import watchlink
+            watchlink.save_snapshot(run, "start")
         if perms:
             answer_permissions(drv, bi, run, perms)
     elif args.target == "rooted-vnc":

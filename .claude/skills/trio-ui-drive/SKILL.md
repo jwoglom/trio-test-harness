@@ -84,7 +84,8 @@ A watchOS simulator paired with an iPhone simulator of its own (`TrioHarnessWatc
 command drives its phone. By hand: `th watch pair` → `th install` (the phone app first) → `th --target watch install` (the last build's embedded Watch app) →
 `th watch agent start` → `th --target watch launch` → then `th launch` (the phone app **after** the Watch app: Trio's
 phone session checks for the watch when it starts, and logs `📱 Phone isReachable after activation: true` when it found it).
-`th watch status` shows the pair, the agent and the app in front.
+`th watch status` shows the pair, the agent, the app in front and whether the phone–watch link holds (`link:`; `th
+watch link` for the evidence). A lost link is an environment problem: relaunching does not bring it back (`ci/agent-watch.md`).
 - **Watch settings** (apps read them at launch, so the Watch app in front is relaunched; no simulator restart):
   `th watch settings --wrist left|right --crown left|right --text-size <size>`; no options prints them. Sizes: default,
   extra-small … extra-extra-extra-large, accessibility-medium … accessibility-extra-extra-extra-large. Trio reads only
