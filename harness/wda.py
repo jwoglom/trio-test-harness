@@ -246,8 +246,12 @@ class WDAClient:
                 attrs = {k: self._req("GET", f"/element/{eid}/attribute/{k}") for k in ("label", "name", "value", "type", "enabled")}
             except HarnessError:
                 continue
-            out.append({"rect": rect, **attrs})
+            out.append({"id": eid, "rect": rect, **attrs})
         return out
+
+    def click_element(self, eid: str) -> None:
+        """XCUITest's own tap on an element from `find_elements`."""
+        self._req("POST", f"/element/{eid}/click")
 
     def click(self, name: str) -> bool:
         """Tap the first element named or labelled `name` as an element (XCUITest's own tap), not at a coordinate."""
