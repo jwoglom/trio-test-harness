@@ -1292,6 +1292,19 @@ def cmd_lock(args):
     return 0
 
 
+def cmd_notification(args):
+    if norm_target(_target(args)) != "sim":
+        print("notification: simulator only", file=sys.stderr); return 2
+    drv = get_driver(_target(args))
+    if args.sub == "open":
+        drv.open_notification_center()
+        print("Notification Center open: `shot` to see it")
+        return 0
+    result = drv.tap_notification(args.text, timeout=args.timeout)
+    print(json.dumps(result))
+    return 0 if result["opened"] else 1
+
+
 def cmd_tap_text(args):
     drv = get_driver(_target(args))
     x, y = drv.tap_text(args.text, exact=args.exact, index=args.index)
@@ -2089,6 +2102,12 @@ def build_parser() -> argparse.ArgumentParser:
                            ("unlock", "unlock the simulator after `lock`")):
         sp.add_parser(name, help=helptext).set_defaults(fn=cmd_lock, sub=name)
     sp.add_parser("locked", help="print whether the simulator is locked").set_defaults(fn=cmd_lock, sub="status")
+    nt = sp.add_parser("notification", help="open Notification Center, or tap a notification there (simulator)")
+    nts = nt.add_subparsers(dest="sub", required=True)
+    nts.add_parser("open", help="unlock and open Notification Center")
+    ntt = nts.add_parser("tap", help="tap the notification holding TEXT; exits 1 if no app came to the front")
+    ntt.add_argument("text"); ntt.add_argument("--timeout", type=float, default=10.0)
+    nt.set_defaults(fn=cmd_notification)
     tt = sp.add_parser("tap-text", help="tap element by label/id (accessibility tree, OCR fallback)")
     tt.add_argument("text"); tt.add_argument("--exact", action="store_true"); tt.add_argument("--index", type=int, default=0); tt.set_defaults(fn=cmd_tap_text)
     f = sp.add_parser("find"); f.add_argument("text"); f.add_argument("--exact", action="store_true"); f.set_defaults(fn=cmd_find)

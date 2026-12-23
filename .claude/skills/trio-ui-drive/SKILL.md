@@ -30,6 +30,8 @@ since the run started) · `files ls|cat` (the app's Documents/) · `perf [--watc
 Simulator extras: `th sim defaults <key> <value> [--type -bool]` (UserDefaults of the app), `th sim container` (data path),
 `th sim openurl <url>`, `th sim erase` (factory reset the harness simulator),
 `th lock` / `th unlock` / `th locked` (lock the simulator through WebDriverAgent; `shot` then captures the real Lock Screen).
+`th notification tap "<text>"` (tap a notification in Notification Center and report which app came to the front; Lock
+Screen taps have done nothing), `th notification open`.
 Phone extras: `th device wake` (power + swipe up), `th device vnc-check`, Spotlight launch via `th launch --target rooted-vnc`.
 The phone driver cannot kill or launch by bundle id: use the App Switcher / Spotlight through taps.
 

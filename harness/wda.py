@@ -195,6 +195,14 @@ class WDAClient:
         self._req("POST", "/actions", {"actions": [
             {"type": "pointer", "id": "finger1", "parameters": {"pointerType": "touch"}, "actions": steps}]})
 
+    def flick(self, x1: float, y1: float, x2: float, y2: float, duration: float = 0.25) -> None:
+        """One touch that starts moving at once (points). `drag` presses first, which system edge gestures ignore."""
+        steps = [{"type": "pointerMove", "duration": 0, "x": x1, "y": y1}, {"type": "pointerDown", "button": 0},
+                 {"type": "pointerMove", "duration": int(duration * 1000), "x": x2, "y": y2},
+                 {"type": "pointerUp", "button": 0}]
+        self._req("POST", "/actions", {"actions": [
+            {"type": "pointer", "id": "finger1", "parameters": {"pointerType": "touch"}, "actions": steps}]})
+
     def touch_and_hold(self, x: float, y: float, duration: float) -> None:
         self._req("POST", "/wda/touchAndHold", {"x": x, "y": y, "duration": duration}, timeout=REQUEST_TIMEOUT + duration)
 
