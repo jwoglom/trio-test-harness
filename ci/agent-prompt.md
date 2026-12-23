@@ -21,6 +21,10 @@ The simulator can show everything a phone would, including the Lock Screen and L
   alarm) permission, which a pre-seeded onboarding never asks for. `./trio-test-harness permissions status` says
   what iOS answered; `./trio-test-harness permissions grant` asks again (it relaunches the app, and switches AlarmKit on in Settings when the
   simulator denies it without a prompt).
+- To tap a notification: `./trio-test-harness --target sim notification tap "<text in it>"`. It unlocks, opens
+  Notification Center, taps the notification and prints which app came to the front (exit 1 if none did). Taps on
+  Lock Screen notifications have done nothing here, so don't use them to test what a tap opens. To test a tap that
+  launches the app, terminate it first and say how you confirmed it was not running.
 - Face ID: Trio asks for it before a bolus. The simulator has a face enrolled. Once the Face ID prompt shows, answer it
   with `./trio-test-harness faceid match`, or with `faceid nomatch` to test a refused one.
 Only genuinely hardware-bound behavior (Bluetooth pumps and sensors, real pairing) is out of reach.
