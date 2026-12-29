@@ -110,3 +110,17 @@ not a pod. README "FreeStyle Libre 3 on libre3sim" has the details, `ci/agent-li
   so a new value takes up to 6 minutes to show in Trio.
 - By hand: `th libre3 start`, `th launch --preseed-onboarding`, `th flow add-libre3`, `th flow add-pump-sim`; `th libre3 stop`.
 - Restart the app only with `th launch`. Started from its icon it never finds the sensor.
+
+## Nightscout (simulator, Trio)
+
+For a PR about uploads or the Nightscout settings: `trio-test-e2e --mode simulator --nightscout` (with any pump; CI:
+`trio-test-ci … --nightscout`) runs a real, empty Nightscout beside the simulator, and the smoke stage connects Trio to it
+and turns uploading on. README "Nightscout beside the simulator" has the details; `ci/agent-nightscout.md` the recipes.
+- `th nightscout status|entries|treatments|devicestatus|profile`: what it holds. Compare with Trio's own data (`th db`).
+- `th nightscout requests [--path entries] [--status failed] [--bodies]`: every upload, duplicates included; Nightscout's
+  database merges those (same time and type).
+- `th nightscout fail --status 503|--refuse|--delay 70 [--for S|--count N] [--path entries]`, then `fail --clear`. Trio does
+  not retry by itself: what failed goes up with the next upload of its kind, so wait for the next reading.
+- `th nightscout open`: Nightscout's page in the simulator's Safari as a step of the run, then back to Trio.
+- By hand: `th nightscout start` (the first time builds it; Node.js 20 or newer), `th launch`, `th nightscout connect`,
+  `th nightscout stop`.

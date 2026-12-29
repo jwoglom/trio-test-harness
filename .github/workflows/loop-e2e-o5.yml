@@ -106,7 +106,7 @@ jobs:
       skip_onboarding: ${{ inputs.skip_onboarding }}
       smoke: ${{ inputs.smoke }}
       pump_setup: ${{ inputs.pump_setup }}
-      pod_ref: ${{ inputs.pod_ref }}
+      pump_ref: ${{ inputs.pod_ref }}
       devices: ${{ inputs.devices }}
       watch_model: ${{ inputs.watch_model }}
       claude_model: ${{ inputs.claude_model }}

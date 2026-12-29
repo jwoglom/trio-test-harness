@@ -92,6 +92,8 @@ def parse_args(argv=None) -> argparse.Namespace:
                         "(pump_scenarios); auto lets a small model pick up to 4 from the PRs")
     p.add_argument("--faketandem-ref", metavar="REF", help="faketandem branch, tag or sha (default main)")
     p.add_argument("--pod-ref", metavar="REF", help="with a pod pump: LoopKit/pod branch or tag (default main)")
+    p.add_argument("--nightscout", action="store_true",
+                   help="Trio: run a real Nightscout beside the simulator and connect the app to it, uploads on")
     p.add_argument("--devices", choices=["phone", "phone+watch", "auto"],
                    help="phone (default), phone+watch (the app's Watch app on a paired watch simulator), or auto (a small "
                         "model decides from the app's and submodules' PRs)")
@@ -142,6 +144,7 @@ def workflow_fields(a: argparse.Namespace) -> dict[str, str]:
     only("--faketandem-ref", a.faketandem_ref, tandem, "--pump faketandem")
     only("--pod-ref", a.pod_ref, pod, "--pump pod-dash or pod-o5")
     only("--cgm libre3", a.cgm == "libre3", app == "trio" and not pod, "--app trio with --pump simulator or faketandem")
+    only("--nightscout", a.nightscout, app == "trio", "--app trio (the harness has no flow for Loop's Nightscout service)")
     if tandem and a.configuration == "Release":
         sys.exit("trio-test-ci: --pump faketandem builds Debug only (TandemKit's virtual pump is not in a Release build)")
     combined = getattr(a, "combined", False)
@@ -174,10 +177,13 @@ def workflow_fields(a: argparse.Namespace) -> dict[str, str]:
         f["pump_scenarios"] = a.pump_scenario
     elif a.pump_scenario:
         f["pump_scenario"] = a.pump_scenario
+    # one input, pump_ref, in Combined e2e, which has no room for both
     if a.faketandem_ref:
-        f["faketandem_ref"] = a.faketandem_ref
+        f["pump_ref" if combined else "faketandem_ref"] = a.faketandem_ref
     if a.pod_ref:
-        f["pod_ref"] = a.pod_ref
+        f["pump_ref" if combined else "pod_ref"] = a.pod_ref
+    if a.nightscout:
+        f["nightscout"] = "true"
     if a.devices:
         f["devices"] = a.devices
     if a.watch_model:

@@ -81,6 +81,15 @@ class Form(unittest.TestCase):
         self.assertEqual((f["pump_scenario"], f["watch_model"], f["devices"]), ("", "", "phone"))
         self.assertEqual(jobrun.form({"pump_scenario": "recent-doses"})["pump_scenario"], "recent-doses")
 
+    def test_the_emulators_ref_goes_to_the_web_uis_field_for_the_pump(self):
+        self.assertEqual(jobrun.form({"pump": "pod-o5", "pump_ref": "x"})["pod_ref"], "x")
+        self.assertEqual(jobrun.form({"pump": "faketandem", "pump_ref": "y"})["faketandem_ref"], "y")
+        # the names it had before, still taken
+        self.assertEqual(jobrun.form(jobrun.parse_fields(["pump=pod-dash", "pod_ref=x"]))["pod_ref"], "x")
+
+    def test_nightscout(self):
+        self.assertIs(jobrun.form({"nightscout": "true"})["nightscout"], True)
+
     def test_xcode_version_is_its_app(self):
         self.assertEqual(jobrun.form({"xcode": "26.2"})["xcode"], "/Applications/Xcode_26.2.app")
         beta = "/Applications/Xcode-beta.app"
