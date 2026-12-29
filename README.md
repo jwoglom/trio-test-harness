@@ -61,7 +61,7 @@ real Loop on a Mac: `docs/HANDOFF.md` lists what to check.
 The app's Watch app (Trio's, or Loop's with `--app loop`) runs on a watchOS simulator paired with the harness's iPhone
 simulator, so a Watch change can be tested the way a phone change is. `trio-test-e2e --devices phone|phone+watch|auto` (`--watch` = phone+watch; CI's `devices`
 and `watch_model` dropdowns, `trio-test-ci --devices … --watch-model 40mm`, the web UI's Devices field) says whether a run includes it. **phone** is the default. **auto** asks a small model
-(Haiku through `claude -p`, `TH_SCOPE_MODEL`) whether the change can alter anything the watch shows or does, from every PR
+(`claude-haiku-5-5` through `claude -p`, `TH_SCOPE_MODEL`) whether the change can alter anything the watch shows or does, from every PR
 of the run: the app's (Trio or LoopWorkspace), the submodule PR, other submodule PRs and cherry-picked PRs, with their
 titles, descriptions and changed files (`harness/watchscope.py`, ~10 s); without Claude the changed paths decide. The
 answer and its reason go into `pr.md` and `run.json`. In CI, auto needs `ANTHROPIC_API_KEY` in the build step too.
@@ -187,7 +187,7 @@ two passes runs `th rounds next --run <run>`, which saves the pump's side of the
 and gets it to its home screen with the simulated CGM. A job's agent cannot run `rounds next` (it replaces what the
 job set up); a terminal session handed the run by `trio-test-e2e` is told to run it itself.
 
-`auto` asks a small model (`harness/scenarioscope.py`, `TH_SCOPE_MODEL`, default haiku) to pick 1 to 4 presets from
+`auto` asks a small model (`harness/scenarioscope.py`, `TH_SCOPE_MODEL`, default `claude-haiku-5-5`) to pick 1 to 4 presets from
 the run's PRs, most telling first; without Claude, history or pump clock code in the changed files picks a reset, a
 12-hour trip, the clock 73 hours ahead and `out-of-shelf-mode`, and anything else `recent-doses` and `app-doses`.
 Under `auto`, the reset and `clock-*` presets are set up in the app (walk) whatever `--pump-setup` says.
@@ -589,7 +589,7 @@ prints the job log once the run is done (GitHub publishes job logs only after co
 
 ```
 ./trio-test-ci -s jwoglom/TandemKit#395 --comment
-./trio-test-ci 1234 --model opus
+./trio-test-ci 1234 --model claude-opus-5-6 --effort xhigh
 ./trio-test-ci feat/tandem -s TandemKit@my-branch --instructions "check the bolus sheet"
 ./trio-test-ci -s jwoglom/TandemKit#609 --pump faketandem --pump-setup walk     # Trio e2e (TandemKit)
 ./trio-test-ci --app loop --pump pod-dash                                       # Loop e2e (DASH), on next-dev
@@ -612,7 +612,8 @@ gh workflow run loop-e2e-o5.yml -R jwoglom/trio-test-harness -f pump_setup=walk
 - **Submodules**: PR links / `owner/repo#N` and `NAME@branch` (or `owner/repo@branch`), space-separated.
 - **The run's PR** (read into `pr.md`, and where a comment goes) is the Trio PR, else the first submodule PR.
   `ci/inputs.py` has the mapping onto `trio-test-e2e` flags.
-- Also: build configuration, skip onboarding, fake CGM/pump, Claude model (`claude_model`, default `sonnet`), extra
+- Also: build configuration, skip onboarding, fake CGM/pump, Claude model (`claude_model`, default `claude-sonnet-5-6`; the choices are in `harness/models.py`) and
+  thinking level (`claude_effort`: `medium`, `high`, `xhigh`, or `default` for Claude Code's own), extra
   agent focus, agent time limit, post PR comment, simulator device/runtime, Xcode, and what the workflow's pump has:
   `pump_setup`, `pump_scenario`, `pump_scenarios` and `faketandem_ref` (see "Tandem pump on faketandem"), or
   `pump_setup` and `pod_ref` (see "Omnipod on the pod emulator").

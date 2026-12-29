@@ -3,7 +3,7 @@
     decide(info, src, base_branch, app) -> {"scenarios": [...], "reason": "...", "by": "classifier" | "paths"}
 
 The run's PRs (harness/watchscope.py gathers them: titles, descriptions, changed files) go to a small model
-(TH_SCOPE_MODEL, default haiku, through `claude -p`) with every preset's summary, and it picks 1 to rounds.AUTO_MAX of
+(TH_SCOPE_MODEL, default claude-haiku-5-5, through `claude -p`) with every preset's summary, and it picks 1 to rounds.AUTO_MAX of
 them. Without Claude (no CLI, no login, an error or an unreadable answer) the changed paths decide: history or pump
 clock code gets the reset and clock presets in HISTORY_PICK, anything else of the Tandem driver's gets GENERAL_PICK.
 """
@@ -16,6 +16,7 @@ import tempfile
 from pathlib import Path
 
 from .config import CONFIG
+from .models import SCOPE_MODEL
 from .util import log, which
 
 HISTORY_PATHS = re.compile(r"History|Backfill|Reconcil|Clock|TimeZone|DateChange|TimeChange|ShelfMode|ArmInit|"
@@ -60,7 +61,7 @@ def classify(entries: list[dict], app: str = "trio", *, model: str | None = None
         return None
     prompt = PROMPT.format(app="Loop" if app == "loop" else "Trio", max=rounds.AUTO_MAX,
                            scenarios="\n".join(f"- {k}: {v}" for k, v in SCENARIOS.items()), prs=_describe(entries))
-    model = model or CONFIG.get("TH_SCOPE_MODEL") or "haiku"
+    model = model or CONFIG.get("TH_SCOPE_MODEL") or SCOPE_MODEL
     with tempfile.TemporaryDirectory() as tmp:   # no project files or skills for it to load
         try:
             cp = subprocess.run([claude, "-p", prompt, "--model", model, "--output-format", "json", "--max-turns", "1"],

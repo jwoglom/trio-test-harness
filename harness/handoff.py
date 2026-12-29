@@ -571,15 +571,17 @@ class Continuations:
 
     # --- the three kinds ---
 
-    def start_local(self, job: dict, rd: Path, env: dict, *, copy: bool, mode: str, model: str) -> dict:
+    def start_local(self, job: dict, rd: Path, env: dict, *, copy: bool, mode: str, model: str,
+                    effort: str = "") -> dict:
         sid = agent_session(rd, job.get("agent_session"))    # None: no agent ran; a new session gets the run's details
         if mode not in PERMISSION_MODES:
             raise HarnessError(f"permission mode must be one of {', '.join(PERMISSION_MODES)}")
         d, meta = self._new("local", copy=copy, permission_mode=mode, resumed=sid)
-        threading.Thread(target=self._local, args=(d, meta, job, rd, env, copy, mode, model, sid), daemon=True).start()
+        threading.Thread(target=self._local, args=(d, meta, job, rd, env, copy, mode, model, sid, effort),
+                         daemon=True).start()
         return meta
 
-    def _local(self, d, meta, job, rd, env, copy, mode, model, sid) -> None:
+    def _local(self, d, meta, job, rd, env, copy, mode, model, sid, effort="") -> None:
         try:
             build = (read_json(rd / "run.json", {}) or {}).get("build") or {}
             src, repos, subs = plan(build)
@@ -603,6 +605,8 @@ class Continuations:
                    "--permission-mode", mode, "--append-system-prompt", system]
             if model:
                 cmd += ["--model", model]
+            if effort:
+                cmd += ["--effort", effort]
             cmd.append(FIRST_MESSAGE if sid else FIRST_MESSAGE_NEW)
             self._save(d, meta, step="starting Claude Code", name=name,
                        repos=[{"name": r.name, "branch": r.branch, "local": r.local, "remote": r.remote, "note": r.note}

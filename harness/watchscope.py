@@ -4,7 +4,7 @@
                                "prs": [...], "files": N}
 
 Every PR of the run counts: the app's (Trio, LoopWorkspace), the submodule PR it was given, other submodule PRs
-(`--submodule <PR>`) and cherry-picked PRs. A small model (TH_SCOPE_MODEL, default haiku, through `claude -p`) reads their
+(`--submodule <PR>`) and cherry-picked PRs. A small model (TH_SCOPE_MODEL, default claude-haiku-5-5, through `claude -p`) reads their
 titles, descriptions and changed files and answers phone or phone+watch. Without Claude (no CLI, no login, an error or an
 unreadable answer) the changed paths decide: anything of the Watch app's or of the phone's side of the phone-watch link is
 phone+watch. A wrong "phone" leaves the watch out of the test; a wrong "phone+watch" costs minutes of setup.
@@ -19,6 +19,7 @@ import tempfile
 from pathlib import Path
 
 from .config import CONFIG
+from .models import SCOPE_MODEL
 from .util import HarnessError, log, run, which
 
 # Trio: its Watch app and complication targets and the phone side of the link (AppleWatchManager, WatchMessageKeys, …).
@@ -137,7 +138,7 @@ def classify(entries: list[dict], app: str = "trio", *, model: str | None = None
     if not claude:
         return None
     prompt = PROMPT.format(facts=APP_FACTS.get(app, APP_FACTS["trio"]), prs=_describe(entries))
-    model = model or CONFIG.get("TH_SCOPE_MODEL") or "haiku"
+    model = model or CONFIG.get("TH_SCOPE_MODEL") or SCOPE_MODEL
     with tempfile.TemporaryDirectory() as tmp:   # no project files or skills for it to load
         try:
             cp = subprocess.run([claude, "-p", prompt, "--model", model, "--output-format", "json", "--max-turns", "1"],

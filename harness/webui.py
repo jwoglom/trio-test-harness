@@ -44,6 +44,7 @@ from urllib.parse import parse_qs, urlparse
 
 from .config import CONFIG, REPO_ROOT
 from .faketandem import SCENARIOS as FT_SCENARIOS
+from .models import DEFAULT_MODEL, EFFORTS, MODELS
 from .util import HarnessError, lan_ip, log, read_json, write_json
 
 JOBS_DIR = CONFIG.runs_dir / ".webui"
@@ -309,9 +310,12 @@ class Manager:
         conf = text("configuration") or "Debug"
         if conf not in ("Debug", "Release"):
             raise ValueError("configuration must be Debug or Release")
-        model = text("claude_model") or "sonnet"
-        if not MODEL.match(model):
-            raise ValueError("claude_model: letters, digits and . : - [ ] only")
+        model = text("claude_model") or DEFAULT_MODEL
+        if model not in MODELS:
+            raise ValueError(f"claude_model: {', '.join(MODELS)}")
+        effort = text("claude_effort")
+        if effort and effort not in EFFORTS:
+            raise ValueError(f"claude_effort: {', '.join(EFFORTS)}, or blank for the default")
         try:
             minutes = int(f.get("agent_minutes") or 30)
         except (TypeError, ValueError):
@@ -360,7 +364,7 @@ class Manager:
                 "configuration": conf, "skip_onboarding": bool(f.get("skip_onboarding", True)),
                 "cgm_sim": bool(f.get("cgm_sim", f.get("smoke", True))),
                 "pump_sim": bool(f.get("pump_sim", f.get("smoke", True))), "claude_model": model,
-                "agent_instructions": text("agent_instructions", 4000), "agent_minutes": minutes,
+                "claude_effort": effort, "agent_instructions": text("agent_instructions", 4000), "agent_minutes": minutes,
                 "post_comment": bool(f.get("post_comment")), "xcode": xcode, "agent": bool(f.get("agent", True)),
                 "sim_device": text("sim_device", 100), "sim_runtime": text("sim_runtime", 100),
                 "devices": devices, "watch_model": text("watch_model", 100),
@@ -543,10 +547,11 @@ def run_job(job: Job) -> None:
                 # TH_JOB_AGENT: the agent cannot start another job (harness/jobguard.py)
                 agent_env = {**env, "TH_JOB_AGENT": "1", "TH_RUN": str(rd), "PROMPT": prompt,
                              "TH_AGENT_DEADLINE": f"{deadline:.0f}", "TH_AGENT_STOP": f"{stop:.0f}",
-                             "MODEL": inp["claude_model"], "SETTINGS": str(settings), "SID": sid,
+                             "MODEL": inp["claude_model"], "EFFORT": inp.get("claude_effort") or "",
+                             "SETTINGS": str(settings), "SID": sid,
                              "LIMITS": (REPO_ROOT / "ci" / limits_file).read_text(), "OUT": str(out), "PY": py}
                 rc_k, _ = job.sh(["bash", "-c",
-                                  'set -o pipefail; claude -p "$PROMPT" --model "$MODEL" --output-format stream-json --verbose '
+                                  'set -o pipefail; claude -p "$PROMPT" --model "$MODEL" ${EFFORT:+--effort "$EFFORT"} --output-format stream-json --verbose '
                                   '--session-id "$SID" '
                                   '--permission-mode dontAsk --permission-prompts none --settings "$SETTINGS" '
                                   '--append-system-prompt "$LIMITS" '
@@ -606,10 +611,10 @@ def run_job(job: Job) -> None:
             prompt = prompt.replace("on the iOS Simulator", "on a jailbroken test iPhone")
         settings = job.dir / "claude-settings-review.json"
         settings.write_text(json.dumps(_ci("claude-sandbox").settings(target), indent=1) + "\n")
-        hl_env = {**env, "TH_JOB_AGENT": "1", "PROMPT": prompt, "MODEL": inp["claude_model"], "SETTINGS": str(settings),
-                  "LIMITS": (REPO_ROOT / "ci" / "review-limits.md").read_text(), "OUT": str(rd / "highlights-raw.md"), "PY": py}
+        hl_env = {**env, "TH_JOB_AGENT": "1", "PROMPT": prompt, "MODEL": inp["claude_model"], "EFFORT": inp.get("claude_effort") or "",
+                  "SETTINGS": str(settings), "LIMITS": (REPO_ROOT / "ci" / "review-limits.md").read_text(), "OUT": str(rd / "highlights-raw.md"), "PY": py}
         hrc, _ = job.sh(["bash", "-c",
-                         'set -o pipefail; claude -p "$PROMPT" --model "$MODEL" --output-format stream-json --verbose '
+                         'set -o pipefail; claude -p "$PROMPT" --model "$MODEL" ${EFFORT:+--effort "$EFFORT"} --output-format stream-json --verbose '
                          '--permission-mode dontAsk --permission-prompts none --settings "$SETTINGS" '
                          '--append-system-prompt "$LIMITS" --allowedTools Read Glob Grep '
                          '| "$PY" ci/agent-stream.py "$OUT"'], hl_env, timeout=600)
@@ -841,7 +846,8 @@ class Handler(BaseHTTPRequestHandler):
                 if model and not MODEL.match(model):
                     return self._json({"error": "model: letters, digits and . : - [ ] only"}, 400)
                 meta = job.continuations.start_local(job.data, rd, env, copy=bool(body.get("copy", True)),
-                                                     mode=mode, model=model)
+                                                     mode=mode, model=model,
+                                                     effort=job.data["inputs"].get("claude_effort") or "")
             elif kind == "cloud":
                 meta = job.continuations.start_cloud(job.data, rd, env)
             elif kind == "followup":

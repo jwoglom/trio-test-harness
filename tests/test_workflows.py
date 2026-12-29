@@ -19,7 +19,8 @@ NAMES = {("trio", "simulator"): "Trio e2e (simulator)", ("trio", "faketandem"): 
          ("loop", "simulator"): "Loop e2e (simulator)", ("loop", "faketandem"): "Loop e2e (TandemKit)",
          ("loop", "pod-dash"): "Loop e2e (DASH)", ("loop", "pod-o5"): "Loop e2e (O5)"}
 COMMON = ["submodules", "cherry_pick", "submodule_cherry_pick", "skip_onboarding", "smoke", "devices", "watch_model",
-          "claude_model", "agent_instructions", "agent_minutes", "post_comment", "sim_device", "sim_runtime", "xcode"]
+          "claude_model", "claude_effort", "agent_instructions", "agent_minutes", "post_comment", "sim_device", "sim_runtime",
+          "xcode"]
 PUMP_INPUTS = {"simulator": {"configuration"}, "faketandem": {"pump_setup", "pump_scenario", "pump_scenarios", "faketandem_ref"},
                "pod-dash": {"configuration", "pump_setup", "pod_ref"}, "pod-o5": {"configuration", "pump_setup", "pod_ref"}}
 
@@ -121,13 +122,23 @@ class Combined(unittest.TestCase):
     def test_it_has_every_parameter_but_the_comment_mode(self):
         want = ["app", "trio", "submodules", "cherry_pick", "submodule_cherry_pick", "configuration", "skip_onboarding",
                 "smoke", "pump", "pump_setup", "pump_scenario", "pump_scenarios", "faketandem_ref", "pod_ref", "devices",
-                "watch_model", "claude_model", "agent_instructions", "agent_minutes", "post_comment", "sim_device",
+                "watch_model", "claude_model", "claude_effort", "agent_instructions", "agent_minutes", "post_comment", "sim_device",
                 "sim_runtime", "xcode"]
         self.assertEqual(list(COMBINED), want)
         self.assertLessEqual(len(COMBINED), W.MAX_INPUTS)
         for gone in ("comment_on_run", "comment_body"):
             self.assertNotIn(f"      {gone}:", JOB)
             self.assertNotIn(f"inputs.{gone}", JOB)
+
+    def test_the_models_and_thinking_levels_are_the_harnesss(self):
+        from harness.models import DEFAULT_MODEL, EFFORTS, MODELS
+        self.assertEqual(tuple(options(COMBINED["claude_model"])), MODELS)
+        self.assertEqual(COMBINED["claude_model"]["default"].strip('"'), DEFAULT_MODEL)
+        self.assertEqual(tuple(options(COMBINED["claude_effort"])), ("default", *EFFORTS))
+        page = (W.REPO_ROOT / "harness" / "webui.html").read_text()
+        select = page.split('<select id="claude_model"')[1].split("</select>")[0]
+        self.assertEqual(tuple(re.findall(r'value="([^"]+)"', select)), MODELS)
+        self.assertNotIn("|| 'sonnet'", JOB)
 
     def test_its_choices_are_the_harnesss(self):
         from harness import pipeline
@@ -209,7 +220,7 @@ class Comment(unittest.TestCase):
 def args(**kw) -> Namespace:
     base = dict(trio="", app=None, submodule=[], submodule_cherry_pick=[], cherry_pick=[], configuration=None,
                 walk_onboarding=False, no_smoke=False, pump=None, pump_setup=None, pump_scenario=None,
-                faketandem_ref=None, pod_ref=None, devices=None, watch_model=None, model=None, instructions=None,
+                faketandem_ref=None, pod_ref=None, devices=None, watch_model=None, model=None, effort=None, instructions=None,
                 agent_minutes=None, comment=False, sim_device=None, sim_runtime=None, xcode=None, combined=False)
     return Namespace(**{**base, **kw})
 
@@ -226,7 +237,8 @@ class TrioTestCi(unittest.TestCase):
 
     def test_it_sends_only_inputs_the_workflow_has(self):
         everything = dict(trio="feat/x", submodule=["o/r#1"], cherry_pick=["abc1234"], submodule_cherry_pick=["o/r#2"],
-                          walk_onboarding=True, no_smoke=True, devices="auto", watch_model="41mm", model="opus",
+                          walk_onboarding=True, no_smoke=True, devices="auto", watch_model="41mm", model="claude-opus-5-6",
+                          effort="xhigh",
                           instructions="look", agent_minutes=20, comment=True, sim_device="iPhone 17",
                           sim_runtime="iOS 26.3", xcode="26.2")
         extra = {"simulator": dict(configuration="Release"),
@@ -247,7 +259,8 @@ class TrioTestCi(unittest.TestCase):
     def test_combined_sends_the_app_and_the_pump_as_inputs(self):
         self.assertEqual(self.ci.workflow_file("loop", "pod-o5", combined=True), "e2e.yml")
         everything = dict(trio="feat/x", submodule=["o/r#1"], cherry_pick=["abc1234"], submodule_cherry_pick=["o/r#2"],
-                          walk_onboarding=True, no_smoke=True, devices="auto", watch_model="41mm", model="opus",
+                          walk_onboarding=True, no_smoke=True, devices="auto", watch_model="41mm", model="claude-opus-5-6",
+                          effort="xhigh",
                           instructions="look", agent_minutes=20, comment=True, sim_device="iPhone 17",
                           sim_runtime="iOS 26.3", xcode="26.2", combined=True)
         extra = {"simulator": dict(configuration="Release"),

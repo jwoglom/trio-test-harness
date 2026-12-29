@@ -10,7 +10,7 @@ the default branch already.
 
     ./trio-test-ci -s jwoglom/TandemKit#395 --comment
     ./trio-test-ci --app loop -s jwoglom/TandemKit#395      # the same PR in Loop (LoopKit/LoopWorkspace)
-    ./trio-test-ci 1234 --model opus
+    ./trio-test-ci 1234 --model claude-opus-5-6 --effort high
     ./trio-test-ci feat/tandem -s TandemKit@my-branch --instructions "check the bolus sheet"
     ./trio-test-ci upstream:feat/tandem-closed-beta -c nightscout/Trio#1580   # a dev PR on the tandem branch
     ./trio-test-ci feat/tandem-closed-beta -s jwoglom/TandemKit#609 --pump faketandem --pump-setup walk \
@@ -34,6 +34,9 @@ import subprocess
 import sys
 import time
 from datetime import datetime, timezone
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from harness.models import DEFAULT_MODEL, EFFORTS, MODELS  # noqa: E402
 
 REPO = "jwoglom/trio-test-harness"
 # --pump -> the end of its workflow's file name, <app>-e2e-<this>.yml (ci/workflows.py `workflow_file`)
@@ -91,7 +94,9 @@ def parse_args(argv=None) -> argparse.Namespace:
                         "model decides from the app's and submodules' PRs)")
     p.add_argument("--watch-model", choices=["40mm", "41mm", "42mm", "44mm", "45mm", "46mm", "49mm"],
                    help="watch size when the watch is used (default 46mm)")
-    p.add_argument("--model", metavar="MODEL", help="Claude model for the agent (default sonnet)")
+    p.add_argument("--model", choices=MODELS, help=f"Claude model for the agent (default {DEFAULT_MODEL})")
+    p.add_argument("--effort", choices=EFFORTS,
+                   help="thinking level for the agent (default: Claude Code's own for the model)")
     p.add_argument("--instructions", metavar="TEXT", help="extra focus for the agent")
     p.add_argument("--agent-minutes", type=int, metavar="N", help="agent time limit (default 30)")
     p.add_argument("--comment", action="store_true", help="post the report as a PR comment")
@@ -172,6 +177,8 @@ def workflow_fields(a: argparse.Namespace) -> dict[str, str]:
         f["watch_model"] = a.watch_model
     if a.model:
         f["claude_model"] = a.model
+    if a.effort:
+        f["claude_effort"] = a.effort
     if a.instructions:
         f["agent_instructions"] = a.instructions
     if a.agent_minutes is not None:
