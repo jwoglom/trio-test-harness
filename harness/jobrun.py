@@ -36,7 +36,7 @@ from .util import HarnessError
 # Combined e2e's workflow_dispatch inputs (.github/workflows/e2e.yml), in its order; tests/test_job_run.py holds them
 # to the workflow
 INPUTS = ("app", "trio", "submodules", "cherry_pick", "submodule_cherry_pick", "configuration", "skip_onboarding",
-          "smoke", "pump", "pump_setup", "pump_scenario", "pump_scenarios", "faketandem_ref", "pod_ref", "devices",
+          "smoke", "cgm", "pump", "pump_setup", "pump_scenario", "pump_scenarios", "faketandem_ref", "pod_ref", "devices",
           "watch_model", "claude_model", "claude_effort",
           "agent_instructions", "agent_minutes", "post_comment", "sim_device",
           "sim_runtime", "xcode")

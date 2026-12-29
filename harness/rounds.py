@@ -31,7 +31,7 @@ MAX_ROUNDS = 6
 AUTO_MAX = 4
 # trio-test-e2e's options that preparing a later round needs; the rest (checkout, build) is done once.
 SAVED_ARGS = ("mode", "target", "onboarding", "devices", "watch", "watch_model", "watch_wrist", "watch_crown",
-              "watch_text_size", "pump", "pump_setup", "faketandem_ref", "no_smoke", "no_cgm_sim", "no_pump_sim",
+              "watch_text_size", "cgm", "pump", "pump_setup", "faketandem_ref", "no_smoke", "no_cgm_sim", "no_pump_sim",
               "hide_setup_screenshots", "configuration")
 
 

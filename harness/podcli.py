@@ -20,16 +20,20 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 # ---------------- request builders -----------------
 
-def parse_age(text: str) -> int:
-    """A pod age as minutes: 71h30m, 4300m, 3d, 2d23h, 71.5h, or a bare number of minutes."""
+def parse_minutes(text: str) -> float:
+    """A duration as minutes: 71h30m, 4300m, 3d, 2d23h, 71.5h, or a bare number of minutes."""
     t = text.strip().lower().replace(" ", "")
     if re.fullmatch(r"\d+", t):
-        minutes = float(t)
-    else:
-        parts = re.findall(r"(\d+(?:\.\d+)?)([dhm])", t)
-        if not parts or "".join(n + u for n, u in parts) != t:
-            raise HarnessError(f"age {text!r}: use hours and minutes, e.g. 71h30m, 79h, 3d, 4300m")
-        minutes = sum(float(n) * {"d": 1440, "h": 60, "m": 1}[u] for n, u in parts)
+        return float(t)
+    parts = re.findall(r"(\d+(?:\.\d+)?)([dhm])", t)
+    if not parts or "".join(n + u for n, u in parts) != t:
+        raise HarnessError(f"age {text!r}: use hours and minutes, e.g. 71h30m, 79h, 3d, 4300m")
+    return sum(float(n) * {"d": 1440, "h": 60, "m": 1}[u] for n, u in parts)
+
+
+def parse_age(text: str) -> int:
+    """A pod age as minutes."""
+    minutes = parse_minutes(text)
     if not 0 <= minutes <= MAX_ACTIVE_MINUTES:
         raise HarnessError(f"age {text!r}: the pod takes 0 to {MAX_ACTIVE_MINUTES // 60} h")
     return int(round(minutes))

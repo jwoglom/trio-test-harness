@@ -320,6 +320,8 @@ def setup_note(run: Run) -> str | None:
     a, b = _hidden_range(run)
     # with an emulated pod the same range holds the pod's pairing (pipeline.pair_pod)
     what = "fake CGM + pod pairing" if (run.meta.get("pump") or {}).get("kind") == "pod" else "Glucose Simulator + Pump Simulator"
+    if (run.meta.get("cgm") or {}).get("kind") == "libre3":
+        what = "Libre 3 pairing + pump"
     return (f"{b - a} {what} setup steps are not shown; "
             "their screenshots are in the run artifact.") if b > a else None
 

@@ -389,7 +389,7 @@ def _diagnose(drv: Driver, run: Run | None, action: str, why: str) -> None:
     (run.path / f"{action}-labels.txt").write_text("\n".join(labels) + "\n")
 
 
-def _add_cgm_once(drv: Driver, run: Run | None, via_settings: bool) -> None:
+def _open_cgm_picker(drv: Driver, run: Run | None, via_settings: bool) -> None:
     settle(drv, run)
     if via_settings or not _open_picker_from_home(drv, run, "Add CGM", 0.5):
         open_settings(drv)
@@ -399,6 +399,10 @@ def _add_cgm_once(drv: Driver, run: Run | None, via_settings: bool) -> None:
         _tap_seq(drv, run, ["Continuous Glucose Monitor" if drv.find("Continuous Glucose Monitor") else "CGM"])
         dismiss_dialogs(drv, ["Allow", "OK"])
         drv.tap_text("Add CGM"); time.sleep(2)
+
+
+def _add_cgm_once(drv: Driver, run: Run | None, via_settings: bool) -> None:
+    _open_cgm_picker(drv, run, via_settings)
     _tap_picker_row(drv, "Glucose Simulator")
     time.sleep(2.5)
     dismiss_dialogs(drv, ["Continue", "Done", "OK", "Save"])
@@ -458,6 +462,48 @@ def _add_device(drv: Driver, run: Run | None, kind: str, shortcut: str, once, at
 
 def add_cgm_simulator(drv: Driver, run: Run | None = None, attempts: int = 2) -> None:
     _add_device(drv, run, "cgm", "Add CGM", _add_cgm_once, attempts)
+
+
+# LibreLoop's screens (LibreLoopUI, LibreLoop 4d7fdbb), from its row in the CGM picker: "Downloading sensor data..."
+# (moves on by itself) -> Apply a new Sensor (Next) -> Scan new Sensor (Start pairing) -> Pairing, whose text says where
+# it is until "Sensor <serial> paired" (Done), or an error (Try again).
+LIBRE3_ROW = "devicePickerItem-LibreLoopCGMManager"     # "FreeStyle Libre 3 / 3+", under Abbott (DeviceCatalog.swift)
+
+
+def _add_libre3_once(drv: Driver, run: Run | None, via_settings: bool, timeout: float = 180) -> None:
+    _open_cgm_picker(drv, run, via_settings)
+    _tap_picker_row(drv, LIBRE3_ROW)
+    deadline, seen = time.time() + timeout, set()
+    while time.time() < deadline:
+        time.sleep(1.5)
+        if drv.find("Try again", exact=True) or drv.find("Try Again", exact=True):
+            labels = [n.label for n in drv.ui_tree() if len(n.label) > 20]
+            raise HarnessError("LibreLoop's pairing failed: " + (" | ".join(labels[-4:]) or "it offers Try again"))
+        paired = any(n.label.startswith("Sensor ") and n.label.endswith(" paired") for n in drv.find("paired"))
+        button = "Done" if paired else next((b for b in ("Start pairing", "Next") if drv.find(b, exact=True)), None)
+        if not button:
+            continue
+        if button not in seen:
+            step(run, drv, "libre3-" + button.lower().replace(" ", "-"), f"FreeStyle Libre 3 pairing: about to tap {button}")
+            seen.add(button)
+        drv.tap_text(button, exact=True, ocr_fallback=False)
+        if paired:
+            time.sleep(2)
+            return
+    raise HarnessError(f"LibreLoop's pairing did not finish in {timeout:g} s")
+
+
+def add_libre3(drv: Driver, run: Run | None = None, attempts: int = 2) -> dict:
+    """Pair the running simulated Libre 3 (harness/libre3.py) through LibreLoop's own screens. The sensor is the judge:
+    returns its status once it says the app has authorized and is connected."""
+    from .. import libre3
+    libre3.status()       # no sensor: say so before touching the app
+    _add_device(drv, run, "cgm", "Add CGM", _add_libre3_once, attempts)
+    status = libre3.wait_until_connected()
+    if not status:
+        raise HarnessError("Trio added the FreeStyle Libre 3 but the sensor is not connected: "
+                           + "; ".join(libre3.summary()))
+    return status
 
 
 def add_pump_simulator(drv: Driver, run: Run | None = None, attempts: int = 2) -> None:

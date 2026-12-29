@@ -107,6 +107,11 @@ def inputs(app: str, pump: str) -> list[tuple[str, dict]]:
     else:
         smoke = f"After launch, add the {cgm} and the Pump Simulator. Off: stop at the home screen"
     out.append(("smoke", {"description": smoke, "type": "boolean", "default": True}))
+    if app == "trio" and not pod:       # one ImpossiBLE provider per app, and LibreLoop is driven in Trio only
+        out.append(("cgm", {"description": "CGM: simulator (the Glucose Simulator) or libre3 (an emulated FreeStyle Libre 3, "
+                                           "libre3sim, which the smoke stage pairs through the app's screens; needs a "
+                                           "LibreLoop with libre3sim support: Trio dev)",
+                            "type": "choice", "options": ["simulator", "libre3"], "default": "simulator"}))
     if tandem:
         out += [
             ("pump_setup", {"description": "preseed (the app starts with the pump already paired) or walk (the agent "

@@ -23,6 +23,7 @@ from pathlib import Path
 
 from .appdebug import REMOTE as DEBUG_CALLS
 from .faketandem import REMOTE as FAKETANDEM_CALLS
+from .libre3 import REMOTE as LIBRE3_CALLS
 from .pod import REMOTE as POD_CALLS
 from .triodocs import REMOTE as DOCS_CALLS
 from .config import REPO_ROOT, daemon_socket
@@ -210,6 +211,9 @@ def _serve_connection(conn, drv, target, _shutdown):
                     elif method in POD_CALLS:         # `th pod`: the same, and a new pod has to start out here
                         from . import pod
                         resp = {"ok": True, "result": _encode(getattr(pod, method)(target, *args, **kwargs))}
+                    elif method in LIBRE3_CALLS:      # `th libre3`: the same
+                        from . import libre3
+                        resp = {"ok": True, "result": _encode(getattr(libre3, method)(target, *args, **kwargs))}
                     elif method == "shutdown":
                         f.write(b'{"ok": true, "result": "bye"}\n'); f.flush()
                         _shutdown()

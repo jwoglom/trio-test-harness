@@ -86,7 +86,9 @@ class Inputs(unittest.TestCase):
         for (app, pump) in NAMES:
             got = inputs_of(text_of(app, pump))
             self.assertEqual(list(got)[0], app, "the app's own PR or branch comes first, under the app's name")
-            self.assertEqual(set(got), {app, *COMMON, *PUMP_INPUTS[pump]}, (app, pump))
+            # the simulated Libre 3: Trio's driver only, and not beside a pod (harness/libre3.py)
+            cgm = {"cgm"} if app == "trio" and not pump.startswith("pod-") else set()
+            self.assertEqual(set(got), {app, *COMMON, *PUMP_INPUTS[pump], *cgm}, (app, pump))
             self.assertLessEqual(len(got), W.MAX_INPUTS)
 
     def test_tandemkit_offers_every_scenario_in_order(self):
@@ -121,7 +123,7 @@ class Combined(unittest.TestCase):
 
     def test_it_has_every_parameter_but_the_comment_mode(self):
         want = ["app", "trio", "submodules", "cherry_pick", "submodule_cherry_pick", "configuration", "skip_onboarding",
-                "smoke", "pump", "pump_setup", "pump_scenario", "pump_scenarios", "faketandem_ref", "pod_ref", "devices",
+                "smoke", "cgm", "pump", "pump_setup", "pump_scenario", "pump_scenarios", "faketandem_ref", "pod_ref", "devices",
                 "watch_model", "claude_model", "claude_effort", "agent_instructions", "agent_minutes", "post_comment", "sim_device",
                 "sim_runtime", "xcode"]
         self.assertEqual(list(COMBINED), want)
@@ -161,7 +163,7 @@ class Combined(unittest.TestCase):
 
     def test_one_concurrency_group_for_both(self):
         self.assertIn("\nconcurrency:\n  group: e2e-${{ inputs.app }}-${{ inputs.trio }}-${{ inputs.submodules }}-"
-                      "${{ inputs.pump }}-${{ inputs.pump_setup }}\n  cancel-in-progress: false\n", JOB)
+                      "${{ inputs.pump }}-${{ inputs.pump_setup }}-${{ inputs.cgm }}\n  cancel-in-progress: false\n", JOB)
         for (app, pump) in NAMES:
             self.assertNotIn("\nconcurrency:", text_of(app, pump), (app, pump))
 
@@ -193,6 +195,13 @@ class SharedJob(unittest.TestCase):
         self.assertEqual((SHARED["pump"]["default"], SHARED["pump_setup"]["default"], SHARED["configuration"]["default"]),
                          ("simulator", "preseed", "Debug"))
 
+    def test_the_cgm_reaches_the_run(self):
+        self.assertIn("IN_CGM: ${{ inputs.cgm || 'simulator' }}", JOB)
+        self.assertIn('args+=(--cgm "$IN_CGM")', JOB)
+        self.assertIn("libre3 stop --save --run", JOB)
+        self.assertRegex(JOB, r"name: Set up Go\n        if: .*inputs\.cgm == 'libre3'")
+        self.assertIn("      cgm: ${{ inputs.cgm }}\n", text_of("trio", "simulator"))
+
     def test_the_pod_ref_reaches_the_pod(self):
         text = JOB
         self.assertIn("IN_POD_REF: ${{ inputs.pod_ref }}", text)
@@ -220,7 +229,7 @@ class Comment(unittest.TestCase):
 
 def args(**kw) -> Namespace:
     base = dict(trio="", app=None, submodule=[], submodule_cherry_pick=[], cherry_pick=[], configuration=None,
-                walk_onboarding=False, no_smoke=False, pump=None, pump_setup=None, pump_scenario=None,
+                walk_onboarding=False, no_smoke=False, cgm=None, pump=None, pump_setup=None, pump_scenario=None,
                 faketandem_ref=None, pod_ref=None, devices=None, watch_model=None, model=None, effort=None, instructions=None,
                 agent_minutes=None, comment=False, sim_device=None, sim_runtime=None, xcode=None, combined=False)
     return Namespace(**{**base, **kw})
@@ -278,6 +287,14 @@ class TrioTestCi(unittest.TestCase):
                          {"app": "loop", "submodules": "o/r#1"})
         with self.assertRaises(SystemExit):
             self.ci.workflow_fields(args(combined=True, pod_ref="x"))
+
+    def test_the_libre3_goes_where_it_runs(self):
+        for kw in ({}, dict(pump="faketandem"), dict(combined=True)):
+            self.assertEqual(self.ci.workflow_fields(args(cgm="libre3", **kw))["cgm"], "libre3", kw)
+        self.assertEqual(self.ci.workflow_fields(args(cgm="simulator", app="loop")), {})
+        for kw in (dict(app="loop"), dict(pump="pod-dash"), dict(combined=True, pump="pod-o5")):
+            with self.assertRaises(SystemExit, msg=kw):
+                self.ci.workflow_fields(args(cgm="libre3", **kw))
 
     def test_an_option_of_another_pump_is_refused_here(self):
         for kw in (dict(pump_setup="walk"), dict(pump_scenario="recent-doses"), dict(faketandem_ref="x"), dict(pod_ref="x"),
