@@ -426,7 +426,9 @@ class FakeTrio:
     scale = 1.0
     URL = "https://localhost:4242"
 
-    def __init__(self, connected="", refuse=None, garble=0, banners=0):
+    def __init__(self, connected="", refuse=None, garble=0, banners=0, lost=0):
+        self.lost = lost            # of the taps on each row, button and switch, how many do nothing at first
+        self.tapped = {}
         self.banners = banners      # taps at the back button that a notification takes
         self.screen, self.url, self.secret, self.on, self.focus = "home", connected, "", set(), None
         self.connected, self.refuse, self.garble, self.message = bool(connected), refuse, garble, ""
@@ -465,6 +467,9 @@ class FakeTrio:
             self.screen = {"connect": "nightscout", "upload": "nightscout"}[self.screen]
             return
         node = next(n for n in self.ui_tree() if n.y <= y < n.y + 60)
+        self.tapped[node.label] = self.tapped.get(node.label, 0) + 1
+        if self.tapped[node.label] <= self.lost and "TextField" not in node.role:
+            return
         nexts = {"Services": "services", "Nightscout": "nightscout", "Connect": "connect", "Upload": "upload"}
         if node.role in ("TextField", "SecureTextField"):
             self.focus = "secret" if node.role.startswith("Secure") else "url"
@@ -515,6 +520,21 @@ class Flow(unittest.TestCase):
         self.assertEqual(drv.on, set(NF.SWITCHES))
         with self.assertRaisesRegex(HarnessError, "does not leave"):
             NF.connect(FakeTrio(banners=99))
+
+    def test_lost_taps_are_tapped_again(self):
+        drv = FakeTrio(lost=1)
+        clock = iter(range(0, 10 ** 6, 5))
+        with mock.patch.object(NF.time, "time", side_effect=lambda: next(clock)):
+            NF.connect(drv)
+        self.assertEqual((drv.connected, drv.on), (True, set(NF.SWITCHES)))
+        with self.assertRaisesRegex(HarnessError, "'Services' did not open"):
+            NF.connect(FakeTrio(lost=99))
+
+    def test_a_switch_that_never_turns_is_an_error(self):
+        drv = FakeTrio()
+        drv.screen, drv.lost = "upload", 99
+        with self.assertRaisesRegex(HarnessError, "did not turn on .tapped"):
+            NF._turn_on(drv, NF.SWITCHES[0])
 
     def test_a_field_typed_wrong_is_typed_again(self):
         drv = FakeTrio(garble=1)

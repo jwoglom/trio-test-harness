@@ -24,6 +24,7 @@ from . import trio as F
 CONNECT = "Connect to Nightscout"
 DISCONNECT = "Disconnect and Remove"
 SWITCHES = ("Allow Uploading to Nightscout", "Upload Glucose")
+TAPS = 4                    # how often a tap that changes nothing is tried
 CONNECT_TIMEOUT = 75        # Trio gives a request 60 s
 
 
@@ -39,11 +40,28 @@ def _on_screen(drv: Driver, text: str, role: str | None = None) -> UINode | None
     return None
 
 
-def _tap_row(drv: Driver, run: Run | None, text: str, *, scrolls: int = 5) -> None:
+def _comes(there, looks: int = 2) -> bool:
+    for _ in range(looks):
+        time.sleep(1.5)
+        if there():
+            return True
+    return False
+
+
+def _tap_row(drv: Driver, run: Run | None, text: str, then: str, *, scrolls: int = 5) -> None:
+    """Opens a row of a settings screen; `then` is on the screen it opens. A tap is sometimes lost (CI runs
+    52595958067 and 52602491045), so it is repeated while the row is there and that screen is not."""
     for i in range(scrolls + 1):
         if node := _on_screen(drv, text):
-            drv.tap(*node.center)
-            time.sleep(1.5)
+            for _ in range(TAPS):
+                drv.tap(*node.center)
+                # looked at twice before another tap: one sent while the screen is still changing would land on the next
+                if _comes(lambda: _on_screen(drv, then) or not _on_screen(drv, text)):
+                    break
+                log(f"the tap on {text!r} opened nothing; trying again")
+                node = _on_screen(drv, text) or node
+            else:
+                raise HarnessError(f"{TAPS} taps on {text!r} did not open its screen")
             F.step(run, drv, f"nightscout-{text.lower().replace(' ', '-')}", f"after tapping '{text}'")
             return
         if i < scrolls:
@@ -56,8 +74,8 @@ def open_nightscout_settings(drv: Driver, run: Run | None = None) -> None:
     """Settings > Services > Nightscout, from any screen of the app."""
     F.reset_to_home(drv, run)
     F.open_settings(drv)
-    for row in ("Services", "Nightscout"):
-        _tap_row(drv, run, row)
+    _tap_row(drv, run, "Services", "Nightscout")
+    _tap_row(drv, run, "Nightscout", "Fetch")
 
 
 def _field(drv: Driver, *, secure: bool) -> UINode:
@@ -86,7 +104,6 @@ def _back(drv: Driver) -> None:
     w, h = drv.screen_size()
     nodes = [n for n in drv.find("Back", exact=True) if n.w > 0 and n.center[1] < h * 0.15]
     drv.tap(*(nodes[0].center if nodes else (int(w * 0.08), int(h * 0.085))))
-    time.sleep(1.2)
 
 
 def _leave_connect(drv: Driver) -> None:
@@ -94,10 +111,9 @@ def _leave_connect(drv: Driver) -> None:
     button for some seconds and takes the tap, so tap again until the screen has changed."""
     for _ in range(6):
         _back(drv)
-        if not _on_screen(drv, DISCONNECT):
+        if _comes(lambda: not _on_screen(drv, DISCONNECT)):
             return
         log("still on the Connect screen (a notification over the back button?); trying again")
-        time.sleep(3)
     raise HarnessError("the back button does not leave Trio's Nightscout Connect screen")
 
 
@@ -121,10 +137,14 @@ def _enter(drv: Driver, run: Run | None, url: str, secret: str) -> None:
 
 
 def _wait_connected(drv: Driver) -> None:
-    deadline = time.time() + CONNECT_TIMEOUT
+    deadline, again = time.time() + CONNECT_TIMEOUT, time.time() + 10
     while time.time() < deadline:
         if _on_screen(drv, DISCONNECT):
             return
+        if time.time() > again and (button := _on_screen(drv, CONNECT, role="button")):
+            log(f"{CONNECT!r} is still offered; tapping it again")
+            drv.tap(*button.center)
+            again = time.time() + 20
         for bad in ("Error:", "Invalid URL"):
             if nodes := drv.find(bad):
                 raise HarnessError(f"Trio did not connect to Nightscout: {nodes[0].label or nodes[0].value}")
@@ -133,13 +153,15 @@ def _wait_connected(drv: Driver) -> None:
 
 
 def _turn_on(drv: Driver, title: str) -> None:
-    point = TK._switch_point(drv, title)
-    if TK._is_on(drv, title, point):
-        return
-    drv.tap(*point)
-    time.sleep(1.5)
-    if TK._is_on(drv, title, TK._switch_point(drv, title)) is False:
-        raise HarnessError(f"{title!r} did not turn on")
+    for i in range(TAPS + 1):
+        point = TK._switch_point(drv, title)
+        if (on := TK._is_on(drv, title, point)) or (on is None and i):      # unreadable: one tap, no more
+            return
+        if i < TAPS:
+            log(f"turning on {title!r}: tapping {point[0]},{point[1]}" + (f" (try {i + 1})" if i else ""))
+            drv.tap(*point)
+            time.sleep(1.5 + i)
+    raise HarnessError(f"{title!r} did not turn on (tapped {point[0]},{point[1]})")
 
 
 def connect(drv: Driver, run: Run | None = None) -> dict:
@@ -152,7 +174,7 @@ def connect(drv: Driver, run: Run | None = None) -> dict:
     NS.trust(drv)
     since = time.time()
     open_nightscout_settings(drv, run)
-    _tap_row(drv, run, "Connect")
+    _tap_row(drv, run, "Connect", CONNECT)
     if _on_screen(drv, DISCONNECT) and _field(drv, secure=False).value != state["url"]:
         log("Trio is connected to another Nightscout address; disconnecting it")
         drv.tap(*_on_screen(drv, DISCONNECT).center)
@@ -165,7 +187,7 @@ def connect(drv: Driver, run: Run | None = None) -> dict:
             time.sleep(1.0)
     F.step(run, drv, "nightscout-connected", f"Trio connected to Nightscout at {state['url']}")
     _leave_connect(drv)
-    _tap_row(drv, run, "Upload")
+    _tap_row(drv, run, "Upload", SWITCHES[0])
     for title in SWITCHES:
         _turn_on(drv, title)
     F.step(run, drv, "nightscout-upload-on", " and ".join(SWITCHES) + " are on")
