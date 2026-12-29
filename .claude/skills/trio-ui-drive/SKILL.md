@@ -68,6 +68,9 @@ The phone driver cannot kill or launch by bundle id: use the App Switcher / Spot
   thumb at its left end to its right end), Check Cannula (Yes) and Setup Complete (Finish Setup). `th flow add-pod`
   walks them. The pod's side: `th pod status|log|reservoir|age|alerts|fault|crash|new` (trio-fake-devices skill).
   Relaunch only with `th launch`: from its icon the app mocks the pod.
+- **FreeStyle Libre 3 on libre3sim** (`--cgm libre3`): the CGM picker's row is **FreeStyle Libre 3 / 3+** under Abbott
+  (`devicePickerItem-LibreLoopCGMManager`); then Next, Start pairing, Done. `th flow add-libre3` walks it. The sensor's
+  side: `th libre3 status|glucose|disconnect|out-of-range|terminate|new|log`. Relaunch only with `th launch`.
 - **TandemKit feature flags** (Control-IQ Support is off by default): Settings ▸ Devices ▸ Insulin Pump ▸ Tandem Mobi ▸
   View Debug Options ▸ Feature Flags. While every flag is at its default the screen shows only the pump image and "No
   feature flags changed."; a triple tap on the image lists them. `th flow tandem-feature-flag controlIQSupport` goes there

@@ -1,6 +1,6 @@
 ---
 name: trio-fake-devices
-description: Configure Trio's fake devices — the Glucose Simulator CGM and the Pump Simulator, a Tandem Mobi emulated by faketandem, or an Omnipod DASH / Omnipod 5 emulated by pod — on the simulator or the phone via the home-screen "Add CGM" / "Add pump" shortcuts, and verify readings appear. Use when asked to add a fake CGM/pump, set up simulators in Trio, test the Tandem pump's setup or driver (TandemKit) or the Omnipod's (OmnipodKit: pairing, pod changes, faults, alerts) without a pump, or when a test needs glucose data and a pump.
+description: Configure Trio's fake devices — the Glucose Simulator CGM and the Pump Simulator, a Tandem Mobi emulated by faketandem, an Omnipod DASH / Omnipod 5 emulated by pod, or a FreeStyle Libre 3 emulated by libre3sim — on the simulator or the phone via the home-screen "Add CGM" / "Add pump" shortcuts, and verify readings appear. Use when asked to add a fake CGM/pump, set up simulators in Trio, test the Tandem pump's setup or driver (TandemKit) or the Omnipod's (OmnipodKit: pairing, pod changes, faults, alerts) without a pump, or when a test needs glucose data and a pump.
 ---
 
 # trio-fake-devices
@@ -98,3 +98,15 @@ that does not. CI: the "Trio e2e (DASH)" / "(O5)" and "Loop e2e (DASH)" / "(O5)"
   pod: every command seems to work and `th pod status` never changes.
 - Nothing here has run on a Mac yet (docs/HANDOFF.md "Omnipod on the pod emulator" lists what to check first): look at
   the screenshots before trusting `flow add-pod`.
+
+## FreeStyle Libre 3 on libre3sim (simulator, Trio)
+
+For LibreLoop, or a CGM that reports every minute, the CGM can be a FreeStyle Libre 3 emulated by LoopKit/libre3sim:
+`trio-test-e2e --mode simulator --cgm libre3` (or `trio-test-ci … --cgm libre3`), with the Pump Simulator or faketandem but
+not a pod. README "FreeStyle Libre 3 on libre3sim" has the details, `ci/agent-libre3.md` the pairing step by step.
+- The smoke stage pairs it through the app's screens (`th flow add-libre3`). Check with `th libre3 status`: paired, connected.
+- `th libre3 glucose 180` (or `--mode sine|walk`), `disconnect`, `out-of-range 10`, `terminate`, `new [--age 13d20h]`, `log`.
+- The sensor sends a reading a minute; LibreLoop passes on about every fifth (`th logs device --grep "forwarding|throttled"`),
+  so a new value takes up to 6 minutes to show in Trio.
+- By hand: `th libre3 start`, `th launch --preseed-onboarding`, `th flow add-libre3`, `th flow add-pump-sim`; `th libre3 stop`.
+- Restart the app only with `th launch`. Started from its icon it never finds the sensor.

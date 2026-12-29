@@ -260,6 +260,35 @@ Only emulated values are used: the pod's id, lot number and keys are the emulato
 RileyLink), and g7sim beside the pod (one provider per socket; g7sim's `impossible-mux` joins several, by hand with
 `TH_POD_SOCKET`). The pod emulates a pod's protocol, not its pump: nothing here says how a real pod delivers insulin.
 
+## FreeStyle Libre 3 on libre3sim (`--cgm libre3`)
+
+To test LibreLoop, or what Trio does with a sensor that reports every minute, Trio's CGM can be a FreeStyle Libre 3
+emulated by [libre3sim](https://github.com/LoopKit/libre3sim) instead of the Glucose Simulator. As with a pod, the app is
+an ordinary simulator build launched with ImpossiBLE injected; LibreLoop then pairs the sensor, reads it, reconnects to it
+and backfills from it as it would a real one.
+
+```
+./trio-test-e2e --mode simulator --branch dev --cgm libre3        # the smoke stage pairs the sensor through the app's screens
+./trio-test-ci 1925 --cgm libre3                                  # Trio e2e (simulator), with its cgm input
+```
+
+| | |
+|---|---|
+| Where | Trio on the simulator, with the Pump Simulator or `--pump faketandem`. Refused with a pod (an app reaches one ImpossiBLE provider), on a phone, and for Loop (the harness does not drive LibreLoop's setup there) |
+| The app | needs a LibreLoop with libre3sim support (`LibreLoopSimulator.swift`). Trio `dev` pins one. A run checks the checkout before it builds (`TH_LIBRE3_ASSUME_SUPPORTED=1` skips the check) |
+| libre3sim | built with Go from `TH_LIBRE3SIM_REPO` at `TH_LIBRE3SIM_REF`, a pinned commit, or `TH_LIBRE3SIM_DIR` / `TH_LIBRE3SIM_BIN`. One runs per checkout in the background (`runs/.tmp/libre3.json`), on a socket of the checkout's own (`TH_LIBRE3SIM_SOCKET`) and a free loopback port |
+| ImpossiBLE | `build/impossible-libre3sim/`, built as a pod's is, but with the commit and patches libre3sim pins, one of which lets the launch name the socket. `TH_IMPOSSIBLE_DYLIB` names one built elsewhere |
+| The sensor | starts worn for 3 hours, so it has readings at once. It sends one a minute, and LibreLoop passes on one per 270 s, about every fifth; its log calls the others "throttled" |
+
+`th libre3` controls it: `start [--age 3h --days 14 --warmup 60m --keep]`, `stop [--save]`, `new` (a new, unpaired sensor;
+`--age 0` for one still in its applicator), `status [--json|--field glucose]`, `glucose 180 [--mode fixed|sine|walk]`,
+`disconnect`, `out-of-range MINUTES`, `terminate [--reason terminated|replace|insertion-failure]`, `log [--last N --grep
+RE --count]`. The CI agent reaches it through the sim daemon (`ci/agent-libre3.md`); `start` and `stop` are refused there.
+`stop --save` writes the sensor's status and log into the run's `libre3/`. By hand: `th libre3 start`, `th --target sim
+launch --preseed-onboarding` (always `th launch`: from its icon the app cannot reach the sensor), `th flow add-libre3`.
+In the web UI: "CGM (simulator)". The sensor, its keys and its glucose are made up. libre3sim answers for the sensor's NFC
+tag, so nothing here tests NFC, real Bluetooth, or a real sensor's accuracy.
+
 ## Version check and blacklist (`th versionmock`)
 
 Trio's version checker (`Trio/Sources/Services/AppVersionChecker/AppVersionChecker.swift`) fetches
@@ -431,9 +460,9 @@ th permissions status [--json]             # what iOS answered: notifications, e
 
 ## CLI overview (`./trio-test-harness --help`; `th` = short alias in `bin/`)
 `doctor` · `build` · `install` · `launch` · `sim {list,runtimes,install-runtime,boot,shutdown,erase,container,defaults,openurl}` ·
-`device {list,vnc-check,serve-ipa,wake,ssh,diag,vnc-restart,kill,apps}` · `faketandem {start,stop,seed,status,pairing,history,scenario,api,fault,clock,set,suspend,resume,alert,alarm,malfunction,reminder,cgmalert,cartridge,bolus,tempbasal,log,transport}` · `pod {start,stop,new,status,log,api,command,reservoir,age,alerts,fault,crash,ignore,hangup,fail-connects,library,o5data}` · `faceid {enroll,match,nomatch}` · `job run` · `daemon {start,stop,status,restart}` · `wda {build,start,stop,status}` · `watch {pair,status,agent}` · `shot` · `tap` · `swipe` · `drag` · `scroll` · `type` · `key [--count N]` · `home` · `crown` · `tap-text` · `find` ·
+`device {list,vnc-check,serve-ipa,wake,ssh,diag,vnc-restart,kill,apps}` · `faketandem {start,stop,seed,status,pairing,history,scenario,api,fault,clock,set,suspend,resume,alert,alarm,malfunction,reminder,cgmalert,cartridge,bolus,tempbasal,log,transport}` · `pod {start,stop,new,status,log,api,command,reservoir,age,alerts,fault,crash,ignore,hangup,fail-connects,library,o5data}` · `libre3 {start,stop,new,status,glucose,disconnect,out-of-range,terminate,log}` · `faceid {enroll,match,nomatch}` · `job run` · `daemon {start,stop,status,restart}` · `wda {build,start,stop,status}` · `watch {pair,status,agent}` · `shot` · `tap` · `swipe` · `drag` · `scroll` · `type` · `key [--count N]` · `home` · `crown` · `tap-text` · `find` ·
 `tree` · `wait-text` · `ocr` · `logs [trio|tandem|watch|all] [--count]` · `db {stores,tables,schema,query,exec}` · `oslog` · `crashes` · `files {ls,cat}` · `perf` · `run {new,current,use,note,finish,list,steps}` · `report {html,pr,markdown}` ·
-`flow {onboarding-walk,add-cgm-sim,add-pump-sim,add-pod,back-home,dismiss,at-home,tandem-feature-flags,tandem-feature-flag}` · `test {smoke,version-check}` ·
+`flow {onboarding-walk,add-cgm-sim,add-pump-sim,add-pod,add-libre3,back-home,dismiss,at-home,tandem-feature-flags,tandem-feature-flag}` · `test {smoke,version-check}` ·
 `versionmock {set,check,log,show,reset,clear,build}` · `permissions {grant,status,clear,build}`
 
 `--target`, `--app` and `--git-protocol` work before or after the subcommand (`th faketandem status --target sim`).
@@ -457,7 +486,8 @@ valid modes, routes and fault kinds to its bare errors. `th pod` is the same for
 CLI against a stub HTTP faketandem and stub drivers (`tests/support.py`): the `wait --until` loop, field extraction,
 history filters, path normalisation, the wrappers' requests, and `--target` in both positions. `tests/test_pod.py` does
 the same for the pod emulator: `th pod` against a stub pod, the supervisor around a stand-in pod binary, the Omnipod 5
-registration data's stay in the checkout, and the pairing flow over a scripted screen.
+registration data's stay in the checkout, and the pairing flow over a scripted screen. `tests/test_libre3.py` is the
+same for the Libre 3 emulator.
 
 `tap X Y --count 3` sends a triple tap as one gesture (WebDriverAgent's W3C actions on the simulator, one RFB burst over
 TrollVNC); `th flow tandem-feature-flag controlIQSupport` uses it to reveal TandemKit's hidden feature flag list and turn one on.
@@ -546,7 +576,8 @@ All eight call one job, `.github/workflows/e2e.yml`, with the app and the pump f
 eight files; change an input there and run it
 (`tests/test_workflows.py` fails when the files and the script disagree). The TandemKit workflows add `pump_setup`,
 `pump_scenario`, `pump_scenarios` and `faketandem_ref` and always build Debug; the DASH and O5 ones add `pump_setup`
-and `pod_ref`; the simulator ones have neither. The app's own PR or branch is the input `trio` in Trio's workflows and
+and `pod_ref`; the simulator ones have neither. Trio's simulator and TandemKit ones have `cgm` (`simulator` or `libre3`,
+see "FreeStyle Libre 3 on libre3sim"). The app's own PR or branch is the input `trio` in Trio's workflows and
 `loop` in Loop's. Left blank it is the branch for the pump (`REF_DEFAULTS` in `ci/workflows.py`):
 
 | blank means | simulator | TandemKit | DASH, O5 |
@@ -575,6 +606,7 @@ Moving a caller from Combined e2e to an app's and pump's own workflow:
 | `-f pump_setup=…` | the TandemKit, DASH and O5 workflows only |
 | `-f pump_scenario=… -f pump_scenarios=… -f faketandem_ref=…` | the TandemKit workflows only |
 | `-f pod_ref=…` | the DASH and O5 workflows only |
+| `-f cgm=libre3` | Trio's simulator and TandemKit workflows only |
 | `-f configuration=…` with faketandem | not an input of the TandemKit workflows, which build Debug |
 | `gh run list -w e2e.yml`, `…/actions/workflows/e2e.yml/dispatches` | the workflow's own file |
 | every other input, the artifacts (`<app>-e2e-<run id>`, `report.html`, `comment.md`), the job's steps | the same |

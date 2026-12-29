@@ -25,6 +25,7 @@ they say where it is in the app and what it does.
                                                             # one after another (README "Several scenarios in one run")
    ./trio-test-e2e --mode simulator --pr <OmnipodKit or Trio PR> --pump pod-dash [--pump-setup walk]   # or pod-o5:
                                                             # OmnipodKit against an emulated pod (trio-fake-devices skill)
+   ./trio-test-e2e --mode simulator --pr <Trio PR> --cgm libre3   # an emulated FreeStyle Libre 3 as the CGM (same skill)
    ```
    `--app loop` tests Loop built from LoopKit/LoopWorkspace (`feat/tandem-closed-beta` has TandemKit) through the same
    stages; the agent hand-off sets `TH_APP=loop`, so every `th` command then acts on Loop and `th docs` reads LoopDocs.
