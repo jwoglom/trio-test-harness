@@ -386,7 +386,10 @@ arm64 workers, each with the same four checks for its agent:
   Nightscout and the failure in Trio's log, and that reading there after `fail --clear`; Nightscout's page in Safari.
 - 52602495222: an ordinary run without `--nightscout`, unchanged: no Node.js set up, Trio not connected, none running.
 
-Changed after 52608489702: the flow goes back to the home screen (it stayed on Upload, since `trio.at_home` only looks
+- 52613692173, a short run of the code after that: set-up unaided again (the switch took two taps), ending on the home
+  screen; `entries --count` 288, as in `status`. It did not repeat the carb and failure checks.
+
+What changed between those two: the flow goes back to the home screen (it stayed on Upload, since `trio.at_home` only looks
 for the tab bar), and `--count` of a list counts everything (it stopped at 20).
 
 Checked only on a Mac, without a simulator: `--refuse`, `--delay`, `--count` and `--for`, against the real Nightscout,
