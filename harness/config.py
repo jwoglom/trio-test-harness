@@ -79,6 +79,10 @@ DEFAULTS = {
     "TH_G7SIM_REPO": "LoopKit/g7sim", # where ImpossiBLE's pin and patches come from (simulator/build-impossible.sh)
     "TH_G7SIM_REF": "main",
     "TH_IMPOSSIBLE_DYLIB": "",        # a libImpossiBLE.dylib (iOS Simulator) to inject instead of building one
+    "TH_NIGHTSCOUT_VERSION": "",      # --nightscout: the release of nightscout/cgm-remote-monitor; blank = the pinned one (harness/nightscout.py)
+    "TH_NIGHTSCOUT_DIR": "",          # a built Nightscout checkout (`npm install` done) to run instead
+    "TH_NIGHTSCOUT_MONGOD": "",       # a mongod binary to run instead of downloading the pinned one
+    "TH_NIGHTSCOUT_CACHE": "",        # where both are kept once built; blank, or not writable = build/nightscout
     "TH_RUNS_DIR": str(REPO_ROOT / "runs"),
     "TH_DERIVED_DATA": str(Path.home() / "Library/Developer/Xcode/DerivedData/trio-test-harness"),
     "TH_BUILD_DIR": str(REPO_ROOT / "build"),

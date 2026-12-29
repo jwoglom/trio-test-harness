@@ -98,3 +98,17 @@ that does not. CI: the "Trio e2e (DASH)" / "(O5)" and "Loop e2e (DASH)" / "(O5)"
   pod: every command seems to work and `th pod status` never changes.
 - Nothing here has run on a Mac yet (docs/HANDOFF.md "Omnipod on the pod emulator" lists what to check first): look at
   the screenshots before trusting `flow add-pod`.
+
+## Nightscout (simulator, Trio)
+
+For a PR about uploads or the Nightscout settings: `trio-test-e2e --mode simulator --nightscout` (with any pump; CI:
+`trio-test-ci … --nightscout`) runs a real, empty Nightscout beside the simulator, and the smoke stage connects Trio to it
+and turns uploading on. README "Nightscout beside the simulator" has the details; `ci/agent-nightscout.md` the recipes.
+- `th nightscout status|entries|treatments|devicestatus|profile`: what it holds. Compare with Trio's own data (`th db`).
+- `th nightscout requests [--path entries] [--status failed] [--bodies]`: every upload, duplicates included; Nightscout's
+  database merges those (same time and type).
+- `th nightscout fail --status 503|--refuse|--delay 70 [--for S|--count N] [--path entries]`, then `fail --clear`. Trio does
+  not retry by itself: what failed goes up with the next upload of its kind, so wait for the next reading.
+- `th nightscout open`: Nightscout's page in the simulator's Safari as a step of the run, then back to Trio.
+- By hand: `th nightscout start` (the first time builds it; Node.js 20 or newer), `th launch`, `th nightscout connect`,
+  `th nightscout stop`.

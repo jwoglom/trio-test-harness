@@ -78,12 +78,13 @@ on:
       pump_scenarios:
         description: "faketandem only: several presets, comma-separated, tested one after another in this job, each from a new pump and a reinstalled app, with an agent pass each (overrides pump_scenario; at most 6)"
         type: string
-      faketandem_ref:
-        description: "faketandem branch, tag or commit to build (blank: main)"
+      pump_ref:
+        description: "faketandem or a pod: the emulator's own branch or tag to build (jwoglom/faketandem, a commit too, or LoopKit/pod; blank: main)"
         type: string
-      pod_ref:
-        description: "A pod only: LoopKit/pod branch or tag to build (blank: main)"
-        type: string
+      nightscout:
+        description: "Trio only: run a real Nightscout beside the simulator and connect the app to it, uploads on"
+        type: boolean
+        default: false
       devices:
         description: "Devices: phone (the iPhone app only), phone+watch (also the app's Watch app on a paired watch simulator), or auto (a small model decides from the app's and submodules' PRs)"
         type: choice
@@ -180,14 +181,14 @@ on:
         description: "faketandem: several presets, comma-separated, tested one after another in this job, each from a new pump and a reinstalled app, with an agent pass each (overrides pump_scenario; at most 6)"
         type: string
         default: ""
-      faketandem_ref:
-        description: "faketandem branch, tag or commit to build (blank: main)"
+      pump_ref:
+        description: "faketandem or a pod: the emulator's own branch or tag to build (jwoglom/faketandem, a commit too, or LoopKit/pod; blank: main)"
         type: string
         default: ""
-      pod_ref:
-        description: "A pod: LoopKit/pod branch or tag to build (blank: main)"
-        type: string
-        default: ""
+      nightscout:
+        description: "Trio only: run a real Nightscout beside the simulator and connect the app to it, uploads on"
+        type: boolean
+        default: false
       devices:
         description: "phone (the iPhone app only), phone+watch (also the app's Watch app on a paired watch simulator), or auto (a small model decides from the app's and submodules' PRs)"
         type: string
@@ -265,8 +266,8 @@ jobs:
       # After its agent_minutes an agent pass is told, after every tool call, to wrap up (ci/agent-deadline.py), and
       # this many minutes later it is stopped; harness/webui.py has the same (AGENT_GRACE_MINUTES).
       AGENT_GRACE_MINUTES: 5
-      IN_FAKETANDEM_REF: ${{ inputs.faketandem_ref }}
-      IN_POD_REF: ${{ inputs.pod_ref }}
+      IN_PUMP_REF: ${{ inputs.pump_ref }}
+      IN_NIGHTSCOUT: ${{ inputs.nightscout }}
       IN_WATCH_MODEL: ${{ inputs.watch_model || 'default' }}
       IN_AGENT_INSTRUCTIONS: ${{ inputs.agent_instructions }}
       TH_XCODE_APP: /Applications/Xcode_${{ inputs.xcode }}.app
@@ -281,6 +282,9 @@ jobs:
       TH_GIT_MIRRORS: /Volumes/work/mirrors
       # Built by home-infra macos-workers (toolchains role), pinned to one WebDriverAgent release.
       TH_WDA_PREBUILT: /Volumes/work/cache/wda/current
+      # Nightscout and mongod once built, for later jobs on the same worker (harness/nightscout.py; a worker where this
+      # cannot be written builds them in the job's checkout).
+      TH_NIGHTSCOUT_CACHE: /Volumes/work/cache/nightscout
     steps:
       - uses: actions/checkout@v4
 
@@ -314,6 +318,14 @@ jobs:
           go-version: stable
           cache: false
 
+      # Nightscout's own Node.js version (its .nvmrc); npm builds it on a worker's first run (harness/nightscout.py).
+      - name: Set up Node.js
+        if: inputs.nightscout
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
       - name: Build, install, launch, smoke (trio-test-e2e)
         id: e2e
         env:
@@ -339,11 +351,12 @@ jobs:
             args+=(--pump faketandem --pump-setup "$IN_PUMP_SETUP")
             if [ -n "$IN_PUMP_SCENARIOS" ]; then args+=(--pump-scenario "$IN_PUMP_SCENARIOS")
             elif [ -n "$IN_PUMP_SCENARIO" ] && [ "$IN_PUMP_SCENARIO" != none ]; then args+=(--pump-scenario "$IN_PUMP_SCENARIO"); fi
-            [ -z "$IN_FAKETANDEM_REF" ] || args+=(--faketandem-ref "$IN_FAKETANDEM_REF")
+            [ -z "$IN_PUMP_REF" ] || args+=(--faketandem-ref "$IN_PUMP_REF")
           elif [[ "$IN_PUMP" == pod-* ]]; then
             args+=(--pump "$IN_PUMP" --pump-setup "$IN_PUMP_SETUP")
-            [ -z "$IN_POD_REF" ] || args+=(--pod-ref "$IN_POD_REF")
+            [ -z "$IN_PUMP_REF" ] || args+=(--pod-ref "$IN_PUMP_REF")
           fi
+          if [ "$IN_NIGHTSCOUT" = true ]; then args+=(--nightscout); fi
           # The runner's bash has -e; keep going so the run dir is recorded even when the run fails.
           rc=0
           ./trio-test-e2e "${args[@]}" || rc=$?
@@ -397,6 +410,8 @@ jobs:
             extra="$extra$(RUN_DIR="$RUN_DIR" .venv/bin/python -c 'import os; from harness import faketandem; print(faketandem.agent_notes(os.environ["RUN_DIR"]))' || echo "::warning::the faketandem notes failed" >&2)"
             # the simulated pod: what it is, its commands, how to pair one (ci/agent-pod*.md)
             extra="$extra$(RUN_DIR="$RUN_DIR" .venv/bin/python -c 'import os; from harness import pod; print(pod.agent_notes(os.environ["RUN_DIR"]))' || echo "::warning::the pod notes failed" >&2)"
+            # Nightscout beside the simulator: its commands and whether the app is connected (ci/agent-nightscout.md)
+            extra="$extra$(RUN_DIR="$RUN_DIR" .venv/bin/python -c 'import os; from harness import nightscout; print(nightscout.agent_notes(os.environ["RUN_DIR"]))' || echo "::warning::the Nightscout notes failed" >&2)"
             # which pump scenario this pass tests, of several (harness/rounds.py)
             extra="$extra$(RUN_DIR="$RUN_DIR" .venv/bin/python -c 'import os; from harness import rounds; print(rounds.agent_notes(os.environ["RUN_DIR"]))' || echo "::warning::the rounds notes failed" >&2)"
             # what trio-test-e2e's setup left undone after the launch (harness/pipeline.py setup_notes)
@@ -516,6 +531,16 @@ jobs:
         run: |
           if [ -n "$RUN_DIR" ]; then ./trio-test-harness pod stop --save --run "$RUN_DIR"
           else ./trio-test-harness pod stop; fi
+
+      # What Nightscout holds, every request it got and its log go into the run directory; its database, API secret and
+      # certificate key never do.
+      - name: Stop Nightscout
+        if: always() && inputs.nightscout
+        env:
+          RUN_DIR: ${{ steps.e2e.outputs.run_dir }}
+        run: |
+          if [ -n "$RUN_DIR" ]; then ./trio-test-harness nightscout stop --save --run "$RUN_DIR"
+          else ./trio-test-harness nightscout stop; fi
 
       # A separate Claude pass, with no memory of the test session, reads the whole run (PR, steps, notes, the
       # tester's findings), looks at the screenshots and picks only the relevant ones; report.html and the PR

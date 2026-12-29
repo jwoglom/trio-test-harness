@@ -34,6 +34,10 @@ on:
         description: "After launch, add the Glucose Simulator and the Pump Simulator. Off: stop at the home screen"
         type: boolean
         default: true
+      nightscout:
+        description: "Run a real Nightscout beside the simulator and connect Trio to it, uploads on"
+        type: boolean
+        default: false
       devices:
         description: "Devices: phone (the iPhone app only), phone+watch (also the app's Watch app on a paired watch simulator), or auto (a small model decides from the app's and submodules' PRs)"
         type: choice
@@ -96,6 +100,7 @@ jobs:
       configuration: ${{ inputs.configuration }}
       skip_onboarding: ${{ inputs.skip_onboarding }}
       smoke: ${{ inputs.smoke }}
+      nightscout: ${{ inputs.nightscout }}
       devices: ${{ inputs.devices }}
       watch_model: ${{ inputs.watch_model }}
       claude_model: ${{ inputs.claude_model }}

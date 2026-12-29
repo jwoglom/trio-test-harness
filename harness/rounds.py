@@ -32,7 +32,7 @@ AUTO_MAX = 4
 # trio-test-e2e's options that preparing a later round needs; the rest (checkout, build) is done once.
 SAVED_ARGS = ("mode", "target", "onboarding", "devices", "watch", "watch_model", "watch_wrist", "watch_crown",
               "watch_text_size", "pump", "pump_setup", "faketandem_ref", "no_smoke", "no_cgm_sim", "no_pump_sim",
-              "hide_setup_screenshots", "configuration")
+              "hide_setup_screenshots", "configuration", "nightscout")
 
 
 def parse(spec: str | None) -> list[str] | str | None:
@@ -134,6 +134,9 @@ def next_round(run_dir) -> dict:
     args.faketandem_reuse = FT.current()     # its binary, so the next one is not fetched and built again
     if args.faketandem_reuse:
         FT.stop(save_to=run.path)     # into the finished round's faketandem/<n>-<scenario>/
+    from . import nightscout as NS
+    if NS.current():
+        NS.stop(save_to=run.path)     # the same: stage_launch starts an empty one for this round
     rounds["current"] = i
     run.update_meta(rounds=rounds, setup_problems=[], status="running")
     log(f"== round {i + 1} of {len(rounds['plan'])}: {nxt['scenario']} ({nxt['setup']})")
@@ -145,7 +148,7 @@ def next_round(run_dir) -> dict:
         P.stage_home(args, drv, run)
     except Exception as e:  # noqa: BLE001 - the agent can finish it, as after trio-test-e2e
         P.setup_problem(run, drv, problems, "reaching the home screen", e)
-    if P.smoke_devices(args):
+    if P.smoke_devices(args) or P.connects_nightscout(args):
         try:
             P.stage_smoke(args, drv, run, bi, problems)
         except Exception as e:  # noqa: BLE001

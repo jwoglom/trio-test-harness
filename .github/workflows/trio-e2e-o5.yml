@@ -42,6 +42,10 @@ on:
       pod_ref:
         description: "LoopKit/pod branch or tag to build (blank: main)"
         type: string
+      nightscout:
+        description: "Run a real Nightscout beside the simulator and connect Trio to it, uploads on"
+        type: boolean
+        default: false
       devices:
         description: "Devices: phone (the iPhone app only), phone+watch (also the app's Watch app on a paired watch simulator), or auto (a small model decides from the app's and submodules' PRs)"
         type: choice
@@ -105,7 +109,8 @@ jobs:
       skip_onboarding: ${{ inputs.skip_onboarding }}
       smoke: ${{ inputs.smoke }}
       pump_setup: ${{ inputs.pump_setup }}
-      pod_ref: ${{ inputs.pod_ref }}
+      pump_ref: ${{ inputs.pod_ref }}
+      nightscout: ${{ inputs.nightscout }}
       devices: ${{ inputs.devices }}
       watch_model: ${{ inputs.watch_model }}
       claude_model: ${{ inputs.claude_model }}

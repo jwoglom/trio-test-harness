@@ -153,6 +153,9 @@ button.small{padding:2px 9px;font-size:12px;margin-top:8px;display:block}
           <input type="text" id="pod_ref" name="pod_ref" placeholder="main" title="branch or tag of LoopKit/pod, for a pod pump"></div>
       </div>
     </fieldset>
+    <fieldset id="nsfields">
+      <label class="check"><input type="checkbox" name="nightscout">Upload to a Nightscout beside the simulator</label>
+    </fieldset>
     <fieldset id="devfields">
       <label for="devices">Devices (simulator)</label>
       <select id="devices" name="devices" title="phone + watch: the app's Watch app on a watch simulator paired with the phone. auto: a small model decides from the app's and submodules' PRs whether the watch is needed">
@@ -280,6 +283,7 @@ function syncTarget() {
   $("#simfields").disabled = !sim;
   $("#devfields").disabled = !sim;
   $("#pumpfields").disabled = !sim;
+  $("#nsfields").disabled = !sim || form.app.value !== "trio";
   if (sim) $("#simbox").open = true;
   $("#phonetoggle").hidden = sim;
 }
@@ -287,7 +291,7 @@ function syncAgent() {
   const on = form.agent.checked;
   $("#agentfields").disabled = !on;
 }
-form.addEventListener("change", e => { if (e.target.name === "target") syncTarget(); if (e.target.name === "agent") syncAgent(); });
+form.addEventListener("change", e => { if (e.target.name === "target" || e.target.name === "app") syncTarget(); if (e.target.name === "agent") syncAgent(); });
 syncTarget();
 syncAgent();
 api("/api/options").then(o => {
@@ -325,6 +329,7 @@ form.addEventListener("submit", async e => {
   f.submodule_cherry_pick = multi("submodule_cherry_pick").join(" ");
   f.submodules = multi("submodule_override").join(" ");
   for (const k of ["skip_onboarding", "cgm_sim", "pump_sim", "post_comment", "agent"]) f[k] = form[k].checked;
+  f.nightscout = form.nightscout.checked && !$("#nsfields").disabled;
   $("#formerr").textContent = "";
   try {
     const job = await api("/api/jobs", f);

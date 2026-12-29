@@ -35,6 +35,9 @@ Conventions:
   `--pump pod-dash|pod-o5` (an Omnipod, `harness/pod.py`, `th pod`). With either, start the app only with `th launch`:
   the launch hands the app the emulator (for a pod, ImpossiBLE injected), and an app started from its icon has none
   (OmnipodKit then mocks the pod, and nothing reaches the emulator).
+- `--nightscout` (Trio, simulator) runs a real Nightscout beside the simulator (`harness/nightscout.py`, `th nightscout`),
+  behind the harness's TLS proxy (`harness/nsproxy.py`: the request log, failures on demand). Its API secret and the
+  certificate's key stay in `runs/.tmp/nightscout`: never print them or copy them into a run.
 - CI has one workflow per app and pump (`.github/workflows/{trio,loop}-e2e-{simulator,tandemkit,dash,o5}.yml`), each a
   thin caller of the job in `e2e.yml`, which started by hand is "Combined e2e" (the app and the pump as inputs, beside
   all the others). `ci/workflows.py` writes the eight: change an input there and run it, never in the files; an input

@@ -143,6 +143,8 @@ def write_pr_notes(run, info: dict) -> Path:
         lines.append(f"Devices: {d['devices'].replace('+', ' + ')} ({'chosen' if d['by'] == 'option' else d['by'] + ': ' + d['reason']})")
     if pump := info.get("pump"):
         lines.append(f"Pump: {pump}")
+    if info.get("nightscout"):
+        lines.append(f"Nightscout: {info['nightscout']}")
     lines.append("")
     if info.get("pr_body"):
         lines += ["## PR description", "", info["pr_body"].strip(), ""]
@@ -237,6 +239,7 @@ def stage_launch(args, bi, run):
             # its record makes every launch inject ImpossiBLE, which would replace this run's CoreBluetooth too
             P.stop()
             log("stopped the pod an earlier run left: this run's pump is not a pod")
+        stage_nightscout(args, drv, run)
         if args.watch:
             # The Watch app goes first: Trio's phone session checks for it once, when the phone app starts.
             from . import watch as WT
@@ -416,6 +419,38 @@ def stage_pod(args, bi, run) -> dict:
     return state
 
 
+def stage_nightscout(args, drv, run) -> None:
+    """--nightscout: a new, empty Nightscout, and its CA trusted in this simulator, before the app launches
+    (harness/nightscout.py). A run without it stops one an earlier run left."""
+    from . import nightscout as NS
+    if not getattr(args, "nightscout", False):
+        if NS.record():
+            NS.stop()
+            log("stopped the Nightscout an earlier run left: this run has none")
+        return
+    log("== stage: nightscout")
+    state = NS.start(getattr(args, "nightscout_prepared", None))
+    NS.trust(drv)
+    run.update_meta(nightscout={"version": state["version"], "url": state["url"], "connected": False})
+    run.log_step("nightscout", f"Nightscout {state['version']} started at {state['url']}, empty")
+
+
+def connects_nightscout(args) -> bool:
+    """Whether the smoke stage connects the app to Nightscout (harness/flows/nightscout.py)."""
+    return bool(getattr(args, "nightscout", False)) and not args.no_smoke
+
+
+def connect_nightscout(args, drv, run, problems: list[dict]) -> None:
+    """Connects the app to Nightscout through its own settings; a failure is recorded, for a job's agent to finish."""
+    from .flows import nightscout as NF
+    try:
+        NF.connect(drv, run)
+    except Exception as e:  # noqa: BLE001
+        setup_problem(run, drv, problems, "connecting Trio to Nightscout (`th nightscout connect` tries again)", e)
+        return
+    run.update_meta(nightscout={**(run.meta.get("nightscout") or {}), "connected": True})
+
+
 def pairs_pod(args) -> bool:
     """Whether the smoke stage pairs the pod itself: a pod pump with --pump-setup preseed. Nothing can be seeded for a
     pod (pairing is a key exchange with it), so "preseed" drives the app's own setup (harness/flows/omnipod.py)."""
@@ -470,11 +505,13 @@ def stage_smoke(args, drv, run, bi=None, problems: list[dict] | None = None):
     F = app.flows
     problems = [] if problems is None else problems
     want = smoke_devices(args)
-    log(f"== stage: smoke ({' + '.join(want + (['the pod'] if pairs_pod(args) else []))})")
+    log(f"== stage: smoke ({' + '.join(want + (['the pod'] if pairs_pod(args) else []) + (['Nightscout'] if connects_nightscout(args) else []))})")
     F.settle(drv, run)
     if F.devices_configured(drv):
         run.log_step("devices-present", "CGM and pump already configured from a previous install (app data kept); skipping setup")
         F.step(run, drv, "home-with-devices", "Home with devices already configured")
+        if connects_nightscout(args):
+            connect_nightscout(args, drv, run, problems)
         _watch_with_data(args, run)
         return
 
@@ -514,6 +551,8 @@ def stage_smoke(args, drv, run, bi=None, problems: list[dict] | None = None):
         pump_note = pair_pod(args, drv, run, problems)
     elif args.pump != "simulator":
         pump_note = "; the pod (pod emulator) is left for the setup walk"
+    if connects_nightscout(args):
+        connect_nightscout(args, drv, run, problems)
     time.sleep(4)
     F.settle(drv, run)
     F.step(run, drv, "home-with-devices", f"Home with {' + '.join(want)}{pump_note}")
@@ -581,7 +620,8 @@ def stage_comment(args, run, pr_url: str | None) -> None:
     print(post_to_pr(run, pr_url, mode="comment", artifact_url=args.artifact_url))
 
 
-def hand_off_to_agent(run, pr_url: str | None, mode: str, *, watch: bool = False, pump: str = "simulator") -> None:
+def hand_off_to_agent(run, pr_url: str | None, mode: str, *, watch: bool = False, pump: str = "simulator",
+                      nightscout: bool = False) -> None:
     claude = shutil.which("claude")
     if not claude:
         raise HarnessError("claude CLI not found on PATH")
@@ -601,7 +641,9 @@ def hand_off_to_agent(run, pr_url: str | None, mode: str, *, watch: bool = False
               + (" The pump is an Omnipod emulated by pod (trio-fake-devices skill, pod section): "
                  "`./trio-test-harness pod status` says what it holds; pr.md says whether trio-test-e2e paired it or "
                  "left it for you to pair in the app. Always start the app with `./trio-test-harness launch`: a tap "
-                 "on its icon starts it without ImpossiBLE, and it then mocks the pod." if pump.startswith("pod-") else ""))
+                 "on its icon starts it without ImpossiBLE, and it then mocks the pod." if pump.startswith("pod-") else "")
+              + (" A Nightscout runs beside the simulator and Trio uploads to it (trio-fake-devices skill, Nightscout "
+                 "section): `./trio-test-harness nightscout status` says what it holds." if nightscout else ""))
     from . import rounds as R
     prompt += R.agent_notes(run.path, job=False)
     os.execv(claude, [claude, prompt])
@@ -641,6 +683,12 @@ def run_stages(args):
             info["pump"] += (f"; {len(rounds_meta['plan'])} scenarios, one after another from a new pump and a "
                              "reinstalled app: " + ", ".join(f"{r['scenario']} ({r['setup']})" for r in rounds_meta["plan"])
                              + (f" (chosen by {rounds_meta['by']}: {rounds_meta['reason']})" if rounds_meta.get("reason") else ""))
+    if args.nightscout:
+        from . import nightscout as NS
+        # built now for the same reason: it needs Node.js and a download
+        args.nightscout_prepared = NS.prepare()
+        info["nightscout"] = (f"Nightscout {args.nightscout_prepared['version']} beside the simulator, "
+                              + ("left to be connected in the app" if args.no_smoke else "connected by trio-test-e2e"))
     name = (f"pr-{info['pr'].split('#')[-1]}" if info.get("pr") else (info.get("branch") or "inplace")).replace("/", "-")
     if info.get("cherry_picks") or info.get("submodule_cherry_picks"):
         name += "-picks"
@@ -649,6 +697,8 @@ def run_stages(args):
         name = f"{app.key}-{name}"
     if args.pump != "simulator":
         name += f"-{args.pump}"
+    if args.nightscout:
+        name += "-nightscout"
     run = Run.new(f"{name}-{args.target}", {"target": args.target, "mode": args.mode, "app": app.key, "watch": args.watch,
                                              "devices": info.get("devices"),
                                              "title": f"{app.name} test: {info.get('pr_title') or info.get('branch') or 'in-place'} ({args.mode})",
@@ -681,7 +731,7 @@ def run_stages(args):
         stage_home(args, drv, run)
     except Exception as e:  # noqa: BLE001
         setup_problem(run, drv, problems, f"reaching {app.name}'s home screen", e)
-    if smoke_devices(args) or pairs_pod(args):
+    if smoke_devices(args) or pairs_pod(args) or connects_nightscout(args):
         first = len(run.steps())
         try:
             stage_smoke(args, drv, run, bi, problems)
@@ -695,6 +745,8 @@ def run_stages(args):
         want.append("Tandem pump (faketandem)")
     if (run.meta.get("pump") or {}).get("paired"):
         want.append(f"{P.MODES[P.mode_of(args.pump)]} pod (pod emulator)")
+    if (run.meta.get("nightscout") or {}).get("connected"):
+        want.append("Nightscout")
     if problems:
         run.finish("partial", f"{app.name} launched, but its setup did not finish: "
                    + "; ".join(f"{p['what']}: {p['error']}" for p in problems))
@@ -768,6 +820,9 @@ def main(argv=None) -> int:
                    help="faketandem branch, tag or sha to build (default $TH_FAKETANDEM_REF, else main)")
     p.add_argument("--pod-ref", metavar="REF",
                    help="with a pod pump: the branch or tag of LoopKit/pod to build (default $TH_POD_REF, else main)")
+    p.add_argument("--nightscout", action="store_true",
+                   help="run a real Nightscout beside the simulator, with an empty database, and connect Trio to it, "
+                        "uploads on (simulator, Trio; needs Node.js 20 or newer; harness/nightscout.py)")
     p.add_argument("--skip-build", action="store_true", help="reuse build/last-build.json")
     p.add_argument("--skip-install", action="store_true")
     p.add_argument("--no-smoke", action="store_true", help="stop after reaching the home screen")
@@ -811,6 +866,11 @@ def main(argv=None) -> int:
         raise HarnessError("--pump-setup is for --pump faketandem, pod-dash or pod-o5")
     if args.pod_ref and not POD.mode_of(args.pump):
         raise HarnessError("--pod-ref is for --pump pod-dash or pod-o5")
+    if args.nightscout and args.target != "sim":
+        raise HarnessError("--nightscout needs --mode simulator: its certificate is trusted in the harness's simulator "
+                           "and nowhere else, and it listens on this Mac's loopback")
+    if args.nightscout and app.key != "trio":
+        raise HarnessError(f"--nightscout is for Trio: the harness has no flow for {app.name}'s Nightscout service")
     from . import rounds as R
     args.pump_scenarios = R.parse(args.pump_scenario)    # a typo fails now, not after the build; settled after checkout
     if args.watch_model and args.target == "sim":
@@ -838,7 +898,7 @@ def main(argv=None) -> int:
         args.agent = (not inside_claude) and _tty() and shutil.which("claude") is not None
     if args.agent and not inside_claude:
         stage_comment(args, run, pr_url) if args.comment == "auto" else None
-        hand_off_to_agent(run, pr_url, args.mode, watch=args.watch, pump=args.pump)   # execs claude; the PR-comment question is asked there
+        hand_off_to_agent(run, pr_url, args.mode, watch=args.watch, pump=args.pump, nightscout=args.nightscout)   # execs claude; the PR-comment question is asked there
     stage_comment(args, run, pr_url)
     print("\nNext (Claude / trio-test-e2e skill): read pr.md, exercise the described changes with ./trio-test-harness, then publish "
           "report.html as an Artifact and `./trio-test-harness report pr <PR> --artifact-url <link>` if the user agrees.")

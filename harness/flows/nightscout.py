@@ -1,0 +1,184 @@
+"""Trio's Nightscout screens: connect it to the harness's Nightscout (harness/nightscout.py) and turn uploading on, and
+show Nightscout's own page in the simulator's Safari. Heuristics, as the other flows are: prefer `th shot` +
+`th tap-text` when the screen does not fit.
+
+Facts (nightscout/Trio dev, Trio/Sources/Modules/NightscoutConfig; https://triodocs.org, Settings > Services > Nightscout):
+  * Settings > Services > Nightscout lists Connect (accessibility value "connected" / "not connected"), Upload and Fetch.
+  * Connect: a text field "URL", a secure field "API secret", then the button "Connect to Nightscout", whose text is
+    also the section's header. A URL that does not begin with https:// gives "Invalid URL". Connecting posts a "Trio
+    connected" note to /api/v1/treatments.json; then the screen says "Connected!" and the button is "Disconnect and
+    Remove". A refusal shows "Error: ...".
+  * Upload: the switches "Allow Uploading to Nightscout" (off by default; turning it on uploads the profile at once) and
+    "Upload Glucose". Readings already in Trio go up with the next one that arrives, up to a day back.
+"""
+from __future__ import annotations
+
+import time
+
+from ..driver import Driver, UINode
+from ..report import Run
+from ..util import HarnessError, log
+from . import tandemkit as TK
+from . import trio as F
+
+CONNECT = "Connect to Nightscout"
+DISCONNECT = "Disconnect and Remove"
+SWITCHES = ("Allow Uploading to Nightscout", "Upload Glucose")
+CONNECT_TIMEOUT = 75        # Trio gives a request 60 s
+
+
+def _on_screen(drv: Driver, text: str, role: str | None = None) -> UINode | None:
+    """The element labelled exactly `text`, clear of the tab bar; else one whose label begins with it and a comma, as
+    a row that combines its parts has."""
+    _, h = drv.screen_size()
+    nodes = [n for n in drv.find(text) if n.w > 0 and n.h > 0 and 0 < n.center[1] < h * 0.92
+             and (role is None or role.lower() in n.role.lower())]
+    for match in (lambda n: text in (n.label, n.identifier), lambda n: n.label.startswith(text + ",")):
+        if hits := [n for n in nodes if match(n)]:
+            return hits[-1]
+    return None
+
+
+def _tap_row(drv: Driver, run: Run | None, text: str, *, scrolls: int = 5) -> None:
+    for i in range(scrolls + 1):
+        if node := _on_screen(drv, text):
+            drv.tap(*node.center)
+            time.sleep(1.5)
+            F.step(run, drv, f"nightscout-{text.lower().replace(' ', '-')}", f"after tapping '{text}'")
+            return
+        if i < scrolls:
+            drv.scroll("down", 0.35)
+            time.sleep(0.8)
+    raise LookupError(f"{text!r} is not on this screen")
+
+
+def open_nightscout_settings(drv: Driver, run: Run | None = None) -> None:
+    """Settings > Services > Nightscout, from any screen of the app."""
+    F.reset_to_home(drv, run)
+    F.open_settings(drv)
+    for row in ("Services", "Nightscout"):
+        _tap_row(drv, run, row)
+
+
+def _field(drv: Driver, *, secure: bool) -> UINode:
+    """The URL field, or the API secret's."""
+    for n in drv.ui_tree():
+        role = n.role.lower().replace("xcuielementtype", "")
+        if role == ("securetextfield" if secure else "textfield") and n.w > 0 and n.h > 0:
+            return n
+    raise LookupError(f"the {'API secret' if secure else 'URL'} field is not on the screen")
+
+
+def _fill(drv: Driver, text: str, *, secure: bool) -> None:
+    placeholder = "API secret" if secure else "URL"
+    node = _field(drv, secure=secure)
+    x, y = node.x + int(node.w * 0.9), node.center[1]       # at the end of what it holds
+    drv.tap(x, y)
+    time.sleep(1.0)
+    if node.value and node.value != placeholder:
+        drv.type_text("\b" * len(node.value))
+    drv.type_text(text)
+    time.sleep(0.8)
+
+
+def _back(drv: Driver) -> None:
+    """One screen back: the button at the top left, whatever its label (the previous screen's title)."""
+    w, h = drv.screen_size()
+    nodes = [n for n in drv.find("Back", exact=True) if n.w > 0 and n.center[1] < h * 0.15]
+    drv.tap(*(nodes[0].center if nodes else (int(w * 0.08), int(h * 0.085))))
+    time.sleep(1.2)
+
+
+def _enter(drv: Driver, run: Run | None, url: str, secret: str) -> None:
+    """Fill in the Connect screen and press its button."""
+    _fill(drv, url, secure=False)
+    typed = _field(drv, secure=False).value
+    if typed != url:
+        log(f"the URL field holds {typed!r}; typing it again")
+        _fill(drv, url, secure=False)
+        if (typed := _field(drv, secure=False).value) != url:
+            raise HarnessError(f"Trio's URL field holds {typed!r}, not {url!r}")
+    _fill(drv, secret, secure=True)
+    drv.key("return")       # puts the keyboard away
+    time.sleep(1.0)
+    F.step(run, drv, "nightscout-credentials", "Nightscout URL and API secret entered")
+    button = _on_screen(drv, CONNECT, role="button")
+    if not button:
+        raise LookupError(f"the {CONNECT!r} button is not on the screen")
+    drv.tap(*button.center)
+
+
+def _wait_connected(drv: Driver) -> None:
+    deadline = time.time() + CONNECT_TIMEOUT
+    while time.time() < deadline:
+        if _on_screen(drv, DISCONNECT):
+            return
+        for bad in ("Error:", "Invalid URL"):
+            if nodes := drv.find(bad):
+                raise HarnessError(f"Trio did not connect to Nightscout: {nodes[0].label or nodes[0].value}")
+        time.sleep(1.5)
+    raise HarnessError(f"Trio did not connect to Nightscout in {CONNECT_TIMEOUT} s")
+
+
+def _turn_on(drv: Driver, title: str) -> None:
+    point = TK._switch_point(drv, title)
+    if TK._is_on(drv, title, point):
+        return
+    drv.tap(*point)
+    time.sleep(1.5)
+    if TK._is_on(drv, title, TK._switch_point(drv, title)) is False:
+        raise HarnessError(f"{title!r} did not turn on")
+
+
+def connect(drv: Driver, run: Run | None = None) -> dict:
+    """Connects Trio to the running Nightscout and turns uploading on, then goes back to the home screen. Trio already
+    connected to it is left connected. Returns the request that brought Trio's profile, the first upload."""
+    from .. import nightscout as NS
+    state = NS.current()
+    if not state:
+        raise NS._not_running()
+    NS.trust(drv)
+    since = time.time()
+    open_nightscout_settings(drv, run)
+    _tap_row(drv, run, "Connect")
+    if _on_screen(drv, DISCONNECT) and _field(drv, secure=False).value != state["url"]:
+        log("Trio is connected to another Nightscout address; disconnecting it")
+        drv.tap(*_on_screen(drv, DISCONNECT).center)
+        time.sleep(1.5)
+    if not _on_screen(drv, DISCONNECT):
+        _enter(drv, run, state["url"], NS.api_secret())
+        _wait_connected(drv)
+        if later := _on_screen(drv, "Not Now"):     # iOS offering to save the password
+            drv.tap(*later.center)
+            time.sleep(1.0)
+    F.step(run, drv, "nightscout-connected", f"Trio connected to Nightscout at {state['url']}")
+    _back(drv)
+    _tap_row(drv, run, "Upload")
+    for title in SWITCHES:
+        _turn_on(drv, title)
+    F.step(run, drv, "nightscout-upload-on", " and ".join(SWITCHES) + " are on")
+    profile = NS.wait_for_request("POST", "/api/v1/profile", since=since, timeout=45)
+    F.reset_to_home(drv, run)
+    if not profile and not NS.wait_for_request("POST", "/api/v1/", since=0, timeout=0):
+        raise HarnessError("Trio is connected, but nothing it uploaded has reached Nightscout (`th nightscout requests`)")
+    return profile or {}
+
+
+def open_page(drv: Driver, run: Run | None, bundle_id: str, *, stay: bool = False) -> None:
+    """Nightscout's web page in the simulator's Safari, as a step of the run, then the app again, where it was."""
+    from .. import nightscout as NS
+    state = NS.current()
+    if not state:
+        raise NS._not_running()
+    NS.trust(drv)
+    since = time.time()
+    drv.open_url(state["url"])
+    # the page draws its chart once it has the data, over its WebSocket (or polling the same path)
+    deadline = time.time() + 45
+    while time.time() < deadline and not any("/socket.io/" in r.get("path", "") and r["t"] >= since for r in NS.requests()):
+        time.sleep(1)
+    time.sleep(8)
+    F.step(run, drv, "nightscout-page", "Nightscout's web page in Safari")
+    if not stay:
+        drv.launch(bundle_id, terminate_first=False)        # brings the running app back, not a new start
+        time.sleep(2)

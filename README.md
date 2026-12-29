@@ -260,6 +260,42 @@ Only emulated values are used: the pod's id, lot number and keys are the emulato
 RileyLink), and g7sim beside the pod (one provider per socket; g7sim's `impossible-mux` joins several, by hand with
 `TH_POD_SOCKET`). The pod emulates a pod's protocol, not its pump: nothing here says how a real pod delivers insulin.
 
+## Nightscout beside the simulator (`--nightscout`)
+
+To test what Trio uploads, a run can have a real [Nightscout](https://github.com/nightscout/cgm-remote-monitor) of its
+own, empty at the start, with Trio connected to it and uploading. Off unless asked for; Trio on the simulator only (a
+phone and Loop are refused).
+
+```
+./trio-test-e2e --mode simulator --branch dev --nightscout         # with any --pump
+./trio-test-ci dev --nightscout
+```
+
+| | |
+|---|---|
+| Nightscout | release `15.0.9` (`TH_NIGHTSCOUT_VERSION` for another), cloned at a pinned commit and built once with `npm ci` (about a minute; needs Node.js 20 or newer). `TH_NIGHTSCOUT_DIR` runs a built checkout instead. Alarms are off, reading needs no login, and it is given no key of any outside service |
+| MongoDB | the official `mongod` 7.0.28 for macOS (arm64 or x86_64), downloaded once and checked against a pinned SHA-256; `TH_NIGHTSCOUT_MONGOD` names another. Nothing is installed. (Nightscout's compose file has 5.0, which has no macOS build; 7.0 is the newest its driver supports) |
+| Cache | both stay in `build/nightscout`, or `TH_NIGHTSCOUT_CACHE`: `/Volumes/work/cache/nightscout` in CI, which outlives a job |
+| Address | `https://localhost:<port>`: Trio takes only `https://`, so a small proxy in the harness (`harness/nsproxy.py`) ends TLS and passes everything on, WebSockets included. All of it listens on 127.0.0.1, on free ports |
+| Certificate | signed by a CA made for this checkout, whose key is deleted once it has signed that one certificate. The CA is trusted in the harness's simulator (`simctl keychain <udid> add-root-cert`), never in the Mac's keychain |
+| Secrets | the API secret is new at each start. It and the certificate's key stay in `runs/.tmp/nightscout` (0700), and are in no log, run or artifact; push tokens and the team ID in what Trio uploads are hidden |
+| Set-up | the smoke stage goes through Settings ▸ Services ▸ Nightscout: Connect (URL, API secret), then Upload ▸ Allow Uploading to Nightscout and Upload Glucose (`th nightscout connect`, `harness/flows/nightscout.py`). A set-up that fails is left to the agent, like any other |
+
+`th nightscout` reads and steers it (`th nightscout --help`):
+- `status`, `entries`, `treatments`, `devicestatus`, `profile`: what Nightscout holds.
+- `requests [--path entries --status failed --since 300 --bodies --count]`: every request its API got. Nightscout stores
+  a reading under its time and type, so one uploaded twice is one entry there and two requests here.
+- `fail --status 503 | --refuse | --delay 70`, `[--for SECONDS] [--count N] [--path entries] [--method POST]`, and `fail
+  --clear`: requests fail until cleared, for a time or for a number of them. `--refuse` closes the port, as a server that
+  is down does; with `--count` each connection is accepted and reset instead, since a closed port counts nothing.
+- `open [--stay]`: a screenshot of Nightscout's page in the simulator's Safari, then back to Trio.
+- `connect`, `log`, and `start` / `stop [--save]` by hand.
+
+`stop --save` writes what it holds, `requests.jsonl` and its log into the run's `nightscout/`; CI and the web UI do that
+at the end of a job. The CI agent reaches all of it through the sim daemon, except `start` and `stop`, which are refused
+there (`ci/agent-nightscout.md` is what it is told). In CI: the `nightscout` input of Trio's workflows and of Combined
+e2e, with Node.js set up by `actions/setup-node`. In the web UI: "Upload to a Nightscout beside the simulator".
+
 ## Version check and blacklist (`th versionmock`)
 
 Trio's version checker (`Trio/Sources/Services/AppVersionChecker/AppVersionChecker.swift`) fetches
@@ -431,7 +467,7 @@ th permissions status [--json]             # what iOS answered: notifications, e
 
 ## CLI overview (`./trio-test-harness --help`; `th` = short alias in `bin/`)
 `doctor` · `build` · `install` · `launch` · `sim {list,runtimes,install-runtime,boot,shutdown,erase,container,defaults,openurl}` ·
-`device {list,vnc-check,serve-ipa,wake,ssh,diag,vnc-restart,kill,apps}` · `faketandem {start,stop,seed,status,pairing,history,scenario,api,fault,clock,set,suspend,resume,alert,alarm,malfunction,reminder,cgmalert,cartridge,bolus,tempbasal,log,transport}` · `pod {start,stop,new,status,log,api,command,reservoir,age,alerts,fault,crash,ignore,hangup,fail-connects,library,o5data}` · `faceid {enroll,match,nomatch}` · `job run` · `daemon {start,stop,status,restart}` · `wda {build,start,stop,status}` · `watch {pair,status,agent}` · `shot` · `tap` · `swipe` · `drag` · `scroll` · `type` · `key [--count N]` · `home` · `crown` · `tap-text` · `find` ·
+`device {list,vnc-check,serve-ipa,wake,ssh,diag,vnc-restart,kill,apps}` · `faketandem {start,stop,seed,status,pairing,history,scenario,api,fault,clock,set,suspend,resume,alert,alarm,malfunction,reminder,cgmalert,cartridge,bolus,tempbasal,log,transport}` · `pod {start,stop,new,status,log,api,command,reservoir,age,alerts,fault,crash,ignore,hangup,fail-connects,library,o5data}` · `nightscout {start,stop,status,entries,treatments,devicestatus,profile,requests,fail,connect,open,log}` · `faceid {enroll,match,nomatch}` · `job run` · `daemon {start,stop,status,restart}` · `wda {build,start,stop,status}` · `watch {pair,status,agent}` · `shot` · `tap` · `swipe` · `drag` · `scroll` · `type` · `key [--count N]` · `home` · `crown` · `tap-text` · `find` ·
 `tree` · `wait-text` · `ocr` · `logs [trio|tandem|watch|all] [--count]` · `db {stores,tables,schema,query,exec}` · `oslog` · `crashes` · `files {ls,cat}` · `perf` · `run {new,current,use,note,finish,list,steps}` · `report {html,pr,markdown}` ·
 `flow {onboarding-walk,add-cgm-sim,add-pump-sim,add-pod,back-home,dismiss,at-home,tandem-feature-flags,tandem-feature-flag}` · `test {smoke,version-check}` ·
 `versionmock {set,check,log,show,reset,clear,build}` · `permissions {grant,status,clear,build}`
@@ -457,7 +493,8 @@ valid modes, routes and fault kinds to its bare errors. `th pod` is the same for
 CLI against a stub HTTP faketandem and stub drivers (`tests/support.py`): the `wait --until` loop, field extraction,
 history filters, path normalisation, the wrappers' requests, and `--target` in both positions. `tests/test_pod.py` does
 the same for the pod emulator: `th pod` against a stub pod, the supervisor around a stand-in pod binary, the Omnipod 5
-registration data's stay in the checkout, and the pairing flow over a scripted screen.
+registration data's stay in the checkout, and the pairing flow over a scripted screen. `tests/test_nightscout.py` runs
+the real supervisor, TLS proxy and certificate around stand-in `node` and `mongod` programs (it needs `openssl`).
 
 `tap X Y --count 3` sends a triple tap as one gesture (WebDriverAgent's W3C actions on the simulator, one RFB burst over
 TrollVNC); `th flow tandem-feature-flag controlIQSupport` uses it to reveal TandemKit's hidden feature flag list and turn one on.
@@ -546,7 +583,7 @@ All eight call one job, `.github/workflows/e2e.yml`, with the app and the pump f
 eight files; change an input there and run it
 (`tests/test_workflows.py` fails when the files and the script disagree). The TandemKit workflows add `pump_setup`,
 `pump_scenario`, `pump_scenarios` and `faketandem_ref` and always build Debug; the DASH and O5 ones add `pump_setup`
-and `pod_ref`; the simulator ones have neither. The app's own PR or branch is the input `trio` in Trio's workflows and
+and `pod_ref`; the simulator ones have neither. Trio's have `nightscout`. The app's own PR or branch is the input `trio` in Trio's workflows and
 `loop` in Loop's. Left blank it is the branch for the pump (`REF_DEFAULTS` in `ci/workflows.py`):
 
 | blank means | simulator | TandemKit | DASH, O5 |
@@ -560,7 +597,8 @@ A ninth workflow, `e2e-comment.yml`, posts an earlier run's comment (see "PR rep
 all the parameters (`app` and `pump` beside everything in the table below). It is the workflow there was before the
 eight, under the same file name and inputs, so what started runs then still does (`gh workflow run e2e.yml -f app=loop
 -f pump=faketandem …`, a script, another repo's tooling). Two things changed for such a caller: `comment_on_run` and
-`comment_body` are gone (`e2e-comment.yml` does that, with `pr` and `run_id`), and a pod's ref is `pod_ref`. A blank
+`comment_body` are gone (`e2e-comment.yml` does that, with `pr` and `run_id`), and the emulator's ref, faketandem's or
+the pod's, is `pump_ref` (GitHub allows 25 inputs, and there is no room for one each). A blank
 branch there is the harness's own default (`dev`; Loop: `feat/tandem-closed-beta`), not the pump's.
 `./trio-test-ci --combined` starts it. GitHub starts only workflows whose file is on the default branch, so of all
 these it is the one a harness branch can be tried with before it is merged: `./trio-test-ci <PR> --combined --ref
@@ -573,8 +611,9 @@ Moving a caller from Combined e2e to an app's and pump's own workflow:
 | `-f app=trio\|loop -f pump=simulator\|faketandem\|pod-dash\|pod-o5` | the workflow itself: `<trio\|loop>-e2e-<simulator\|tandemkit\|dash\|o5>.yml`. Neither is an input there, and GitHub refuses an input a workflow does not declare |
 | `-f trio=<PR or branch>` | `-f trio=…` in Trio's workflows, `-f loop=…` in Loop's |
 | `-f pump_setup=…` | the TandemKit, DASH and O5 workflows only |
-| `-f pump_scenario=… -f pump_scenarios=… -f faketandem_ref=…` | the TandemKit workflows only |
-| `-f pod_ref=…` | the DASH and O5 workflows only |
+| `-f pump_scenario=… -f pump_scenarios=…` | the TandemKit workflows only |
+| `-f pump_ref=…` | `-f faketandem_ref=…` in the TandemKit workflows, `-f pod_ref=…` in the DASH and O5 ones |
+| `-f nightscout=true` | Trio's workflows only |
 | `-f configuration=…` with faketandem | not an input of the TandemKit workflows, which build Debug |
 | `gh run list -w e2e.yml`, `…/actions/workflows/e2e.yml/dispatches` | the workflow's own file |
 | every other input, the artifacts (`<app>-e2e-<run id>`, `report.html`, `comment.md`), the job's steps | the same |
@@ -616,7 +655,8 @@ gh workflow run loop-e2e-o5.yml -R jwoglom/trio-test-harness -f pump_setup=walk
   thinking level (`claude_effort`: `medium`, `high`, `xhigh`, or `default` for Claude Code's own), extra
   agent focus, agent time limit, post PR comment, simulator device/runtime, Xcode, and what the workflow's pump has:
   `pump_setup`, `pump_scenario`, `pump_scenarios` and `faketandem_ref` (see "Tandem pump on faketandem"), or
-  `pump_setup` and `pod_ref` (see "Omnipod on the pod emulator").
+  `pump_setup` and `pod_ref` (see "Omnipod on the pod emulator"). Trio's: `nightscout` (see "Nightscout beside the
+  simulator").
 - Every run then has Claude Code exercise what the PR describes (headless, sandboxed; prompt in `ci/agent-prompt.md`,
   live progress in its step log via `ci/agent-stream.py`), and a separate review pass pick the relevant screenshots.
   When the agent's time limit is up, a hook (`ci/agent-deadline.py`) tells it after every tool call to wrap up and

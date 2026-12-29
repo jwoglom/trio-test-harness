@@ -128,6 +128,9 @@ def inputs(app: str, pump: str) -> list[tuple[str, dict]]:
                             "type": "choice", "options": ["preseed", "walk"], "default": "preseed"}),
             ("pod_ref", {"description": "LoopKit/pod branch or tag to build (blank: main)", "type": "string"}),
         ]
+    if app == "trio":       # the harness has no flow for Loop's Nightscout service
+        out.append(("nightscout", {"description": "Run a real Nightscout beside the simulator and connect Trio to it, "
+                                                  "uploads on", "type": "boolean", "default": False}))
     out += [
         ("devices", {"description": "Devices: phone (the iPhone app only), phone+watch (also the app's Watch app on a "
                                     "paired watch simulator), or auto (a small model decides from the app's and "
@@ -217,6 +220,9 @@ def render(app: str, pump: str) -> str:
             # the shared job's name for the app's own PR or branch; a cleared field means the workflow's default
             fallback = ref_default(app, pump)
             lines.append(f"      trio: ${{{{ inputs.{name}{f" || '{fallback}'" if fallback else ''} }}}}")
+        elif name in ("faketandem_ref", "pod_ref"):
+            # one input in the shared job: Combined e2e's form has no room for both (MAX_INPUTS)
+            lines.append(f"      pump_ref: ${{{{ inputs.{name} }}}}")
         elif spec["type"] == "number":
             # the shared job takes agent_minutes as a string: a called workflow takes only the type it declares
             lines.append(f"      {name}: ${{{{ format('{{0}}', inputs.{name}) }}}}")

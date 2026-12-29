@@ -36,11 +36,13 @@ from .util import HarnessError
 # Combined e2e's workflow_dispatch inputs (.github/workflows/e2e.yml), in its order; tests/test_job_run.py holds them
 # to the workflow
 INPUTS = ("app", "trio", "submodules", "cherry_pick", "submodule_cherry_pick", "configuration", "skip_onboarding",
-          "smoke", "pump", "pump_setup", "pump_scenario", "pump_scenarios", "faketandem_ref", "pod_ref", "devices",
+          "smoke", "pump", "pump_setup", "pump_scenario", "pump_scenarios", "pump_ref", "nightscout", "devices",
           "watch_model", "claude_model", "claude_effort",
           "agent_instructions", "agent_minutes", "post_comment", "sim_device",
           "sim_runtime", "xcode")
-BOOLEANS = ("skip_onboarding", "smoke", "post_comment")
+BOOLEANS = ("skip_onboarding", "smoke", "nightscout", "post_comment")
+# What pump_ref was before it was one input: the web UI's names, still taken from programs that use them
+OLD_INPUTS = ("faketandem_ref", "pod_ref")
 # Values that mean "none" in the workflow (its shell step drops them), and blank to the web UI
 BLANK_WHEN = {"pump_scenario": "none", "watch_model": "default", "claude_effort": "default"}
 XCODE_VERSION = re.compile(r"\d+(?:\.\d+)*")
@@ -65,7 +67,7 @@ def parse_fields(pairs: list[str] | None) -> dict[str, str]:
         name = name.strip()
         if not sep:
             raise HarnessError(f"job run: -f {pair!r}: use NAME=VALUE")
-        if name not in INPUTS:
+        if name not in INPUTS + OLD_INPUTS:
             raise HarnessError(f"job run: -f {name}: not an input of the e2e job (inputs: {', '.join(INPUTS)})")
         if name in out:
             raise HarnessError(f"job run: -f {name} given twice")
@@ -93,6 +95,9 @@ def form(fields: dict[str, str], target: str = "simulator") -> dict:
             out[name] = _boolean(name, value)
         elif BLANK_WHEN.get(name) == value.strip():
             out[name] = ""
+        elif name == "pump_ref":
+            # the web UI has a field per emulator
+            out["pod_ref" if fields.get("pump", "").startswith("pod-") else "faketandem_ref"] = value
         elif name == "xcode" and XCODE_VERSION.fullmatch(value.strip()):
             out[name] = f"/Applications/Xcode_{value.strip()}.app"
         else:

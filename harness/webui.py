@@ -359,6 +359,9 @@ class Manager:
             pump_scenario = ",".join(names)
         if faketandem_ref and not re.fullmatch(r"[\w./-]+", faketandem_ref):
             raise ValueError("faketandem_ref: letters, digits and . / - _ only")
+        nightscout = bool(f.get("nightscout"))
+        if nightscout and (target != "simulator" or app != "trio"):
+            raise ValueError("nightscout: for Trio on the simulator")
         return {"app": app, "target": target, "trio": text("trio"), "submodules": text("submodules", 1000),
                 "cherry_pick": text("cherry_pick", 1000), "submodule_cherry_pick": text("submodule_cherry_pick", 1000),
                 "configuration": conf, "skip_onboarding": bool(f.get("skip_onboarding", True)),
@@ -369,7 +372,7 @@ class Manager:
                 "sim_device": text("sim_device", 100), "sim_runtime": text("sim_runtime", 100),
                 "devices": devices, "watch_model": text("watch_model", 100),
                 "pump": pump, "pump_setup": pump_setup, "pump_scenario": pump_scenario, "faketandem_ref": faketandem_ref,
-                "pod_ref": pod_ref}
+                "pod_ref": pod_ref, "nightscout": nightscout}
 
     # --- running ---
 
@@ -433,10 +436,11 @@ def run_job(job: Job) -> None:
            *job.data["e2e_args"]]
     # The fake CGM/pump setup steps are left out of report.html and the comment, as in CI.
     sims = _sims(inp)
-    # a pod to pair keeps the smoke stage, whichever simulators were ticked
-    cmd += ["--hide-setup-screenshots"] if sims or _pairs_pod(inp) else ["--no-smoke"]
-    cmd += ["--no-cgm-sim"] if sims == ["Pump Simulator"] or (not sims and _pairs_pod(inp)) else []
-    cmd += ["--no-pump-sim"] if sims and "Pump Simulator" not in sims else []
+    # a pod to pair, or a Nightscout to connect, keeps the smoke stage, whichever simulators were ticked
+    more_setup = _pairs_pod(inp) or bool(inp.get("nightscout"))
+    cmd += ["--hide-setup-screenshots"] if sims or more_setup else ["--no-smoke"]
+    cmd += ["--no-cgm-sim"] if sims == ["Pump Simulator"] or (not sims and more_setup) else []
+    cmd += ["--no-pump-sim"] if (sims or inp.get("nightscout")) and "Pump Simulator" not in sims else []
     if inp["target"] == "simulator":
         cmd += ["--devices", inp.get("devices") or "phone"]
         cmd += ["--watch-model", inp["watch_model"]] if inp.get("watch_model") else []
@@ -447,6 +451,7 @@ def run_job(job: Job) -> None:
     elif (inp.get("pump") or "").startswith("pod-"):
         cmd += ["--pump", inp["pump"], "--pump-setup", inp.get("pump_setup") or "preseed"]
         cmd += ["--pod-ref", inp["pod_ref"]] if inp.get("pod_ref") else []
+    cmd += ["--nightscout"] if inp.get("nightscout") else []
     rc, out = job.sh(cmd, env)
     # The pipeline prints its run directory at the end ("run: <dir>"); runs/.current may belong to another session.
     m = re.findall(r"^run:\s+(/\S.*)$", out, re.M)
@@ -497,6 +502,9 @@ def run_job(job: Job) -> None:
                                + ("paired and running" if meta.get("paired") else "not paired yet: you pair it in "
                                   "the app") + " (see below)")
                 more += pod.agent_notes(rd)
+            if inp.get("nightscout"):
+                from . import nightscout
+                more += nightscout.agent_notes(rd)
             more += pipeline.setup_notes(rd)
             if watch:
                 more += "\n" + (REPO_ROOT / "ci" / "agent-watch.md").read_text()
@@ -599,6 +607,9 @@ def run_job(job: Job) -> None:
     elif (inp.get("pump") or "").startswith("pod-"):
         # the pod's side of the run (status, log) into the run, as in CI
         job.sh(["./trio-test-harness", "pod", "stop", *(["--save", "--run", str(rd)] if rd else [])], env)
+    if inp.get("nightscout"):
+        # what Nightscout holds and the requests it got into the run, as in CI
+        job.sh(["./trio-test-harness", "nightscout", "stop", *(["--save", "--run", str(rd)] if rd else [])], env)
 
     # --- highlights: a separate pass with no memory of the session picks the relevant screenshots ---
     # Without an agent nothing was tested beyond launch/setup, so there is nothing to pick (the comment has no shots).

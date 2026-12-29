@@ -374,6 +374,12 @@ script, and OmnipodKit at the commit Trio dev pins (loopandlearn/OmnipodKit 6fdf
   PumpManagerState and pod's state file to match: keys, sequence numbers, the pod's progress); g7sim as the CGM
   beside the pod (needs g7sim's `impossible-mux` on the socket); pump history scenarios (pod replays none).
 
+## Nightscout beside the simulator (`--nightscout`, 2026-12-29)
+Design and use: README "Nightscout beside the simulator". Checked on a Mac without a simulator (Apple silicon, Node 26):
+the real mongod and Nightscout under the supervisor, uploads over TLS with the CA, one entry for a reading sent twice,
+each kind of failure, a socket.io client through the proxy, and that no secret is in what a run keeps.
+**Not run on GitHub yet**: see the end of this section once it has been.
+
 ## CI: one workflow per app and pump, and Combined e2e (2026-11-29): not yet run on GitHub
 The one `workflow_dispatch` workflow with an `app` and a `pump` input gained eight beside it, each with only its
 pump's inputs (README "CI"): Trio / Loop e2e (simulator | TandemKit | DASH | O5),

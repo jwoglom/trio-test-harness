@@ -445,6 +445,11 @@ def cmd_pod(args):
     return podcli.run(args, run_of=_run)
 
 
+def cmd_nightscout(args):
+    from . import nightscoutcli
+    return nightscoutcli.run(args, run_of=_run, driver=get_driver, target=_target(args))
+
+
 def _kv_pairs(items: list[str] | None, what: str) -> dict:
     """KEY=VALUE options into a dict; KEY= (empty) removes the key."""
     out = {}
@@ -1881,6 +1886,12 @@ def build_parser() -> argparse.ArgumentParser:
     from . import podcli as PDC
     PDC.add_parsers(pd.add_subparsers(dest="sub", required=True))
     pd.set_defaults(fn=cmd_pod)
+
+    ns = sp.add_parser("nightscout", help="the Nightscout a --nightscout run uploads to: start/stop it, connect Trio, read "
+                                          "what it holds and every request it got, make uploads fail (harness/nightscout.py)")
+    from . import nightscoutcli as NSC
+    NSC.add_parsers(ns.add_subparsers(dest="sub", required=True))
+    ns.set_defaults(fn=cmd_nightscout)
 
     fi = sp.add_parser("faceid", help="simulator Face ID: enroll a face (trio-test-e2e does at launch), then answer an "
                                       "app's Face ID prompt (a bolus) with match or nomatch")

@@ -19,7 +19,10 @@ description: Turn a Trio (or Trio submodule) pull request into a concrete, scree
    "Update Required" alerts), plan scenarios for `th versionmock` / `th test version-check` (README "Version check and
    blacklist"): it fakes the build's version, branch and SHA and serves any blacklist or latest version, so each entry
    shape and the alert's text can be checked; extend `harness/scenarios/versionmock-branch-sha.json` or write a new one.
-4. State what cannot be tested with fake devices (real pump/CGM protocol paths, Nightscout, HealthKit) so the report is honest.
+4. State what cannot be tested with fake devices (real pump/CGM protocol paths, HealthKit) so the report is honest.
+   Nightscout uploads and settings **can** be tested on the simulator with Trio: run with `--nightscout`
+   (`trio-fake-devices` skill, "Nightscout"), which has a real Nightscout, a log of every upload and failures on demand.
+   Without that option, or on a phone or with Loop, say that Nightscout was not tested.
 Trio facts that matter: only the device picker has accessibility identifiers (`devicePickerItem-<id>`); everything else is
 matched by visible label; the home has tabs Main/History/Add Treatment/Adjustments/Settings; simulator = iOS 26 UI, phone = iOS 18 UI.
 Keep patient-safety wording precise: the report describes app behaviour, not dosing advice.
