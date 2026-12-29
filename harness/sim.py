@@ -334,6 +334,52 @@ class SimulatorDriver(Driver):
     def wake(self) -> None:
         pass  # simulator never sleeps
 
+    # ---- notifications ----
+    SPRINGBOARD = "com.apple.springboard"
+
+    def open_notification_center(self) -> None:
+        """Unlock, then swipe down from the top left, which opens Notification Center over whatever is in front.
+        Taps on Lock Screen notifications did nothing in a run (trio-test-harness run 50979088578), so this is the
+        place to tap one."""
+        if self.is_locked():
+            self.unlock()
+        wda = self.ensure_wda()
+        wda.session()   # a session begun on an app that has since closed does not reach SpringBoard
+        w, h = (v / self.scale for v in self.screen_size())
+        wda.flick(w * 0.3, 1, w * 0.3, h * 0.6)
+        time.sleep(1.0)
+
+    def tap_notification(self, text: str, *, timeout: float = 10.0, attempts: int = 3) -> dict:
+        """Tap the notification whose text holds `text` in Notification Center, then wait for an app to come to the
+        front. Returns what was tapped and which app is in front, so a tap that opened nothing shows as one.
+
+        A tap on a stack of notifications only expands it, so this taps again (up to `attempts` times) while
+        SpringBoard stays in front. Each tap is XCUITest's own tap on the element, which finds a point that takes it."""
+        self.open_notification_center()
+        wda = self.ensure_wda()
+        tapped, front = [], None
+        for _ in range(attempts):
+            hits = [e for e in wda.find_elements(text) if e.get("enabled", True)]
+            if not hits:
+                if tapped:
+                    break
+                raise HarnessError(f"no notification holding {text!r} in Notification Center (`shot` to see it)")
+            # The notification is the largest element holding the text; a label inside it may not take taps.
+            cell = max(hits, key=lambda e: e["rect"]["width"] * e["rect"]["height"])
+            try:
+                wda.click_element(cell["id"])
+            except HarnessError:
+                r = cell["rect"]
+                wda.tap(r["x"] + r["width"] / 2, r["y"] + r["height"] / 2)
+            tapped.append(cell.get("label") or text)
+            deadline = time.time() + timeout / attempts
+            while time.time() < deadline:
+                time.sleep(0.5)
+                front = wda.active_bundle()
+                if front and front != self.SPRINGBOARD:
+                    return {"tapped": tapped, "front": front, "opened": True}
+        return {"tapped": tapped, "front": front, "opened": False}
+
     # ---- accessibility tree ----
     def ui_tree(self) -> list[UINode]:
         if self.wda:
