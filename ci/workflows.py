@@ -137,8 +137,8 @@ def inputs(app: str, pump: str) -> list[tuple[str, dict]]:
                                         "Series 11 (46mm))",
                          "type": "choice", "options": ["default", "40mm", "41mm", "42mm", "44mm", "45mm", "46mm", "49mm"],
                          "default": "default"}),
-        ("claude_model", {"description": "Claude model for the agent",
-                          "type": "choice", "options": list(MODELS), "default": DEFAULT_MODEL}),
+        ("claude_model", {"description": f"Claude model ID for the agent. Known: {', '.join(MODELS)}",
+                          "type": "string", "default": DEFAULT_MODEL}),
         ("claude_effort", {"description": "Thinking level (effort) for the agent (default: Claude Code's own for the "
                                           "model)",
                            "type": "choice", "options": ["default", *EFFORTS], "default": "default"}),

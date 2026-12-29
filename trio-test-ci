@@ -94,7 +94,8 @@ def parse_args(argv=None) -> argparse.Namespace:
                         "model decides from the app's and submodules' PRs)")
     p.add_argument("--watch-model", choices=["40mm", "41mm", "42mm", "44mm", "45mm", "46mm", "49mm"],
                    help="watch size when the watch is used (default 46mm)")
-    p.add_argument("--model", choices=MODELS, help=f"Claude model for the agent (default {DEFAULT_MODEL})")
+    p.add_argument("--model", metavar="MODEL",
+                   help=f"Claude model for the agent (default {DEFAULT_MODEL}). Known IDs: {', '.join(MODELS)}")
     p.add_argument("--effort", choices=EFFORTS,
                    help="thinking level for the agent (default: Claude Code's own for the model)")
     p.add_argument("--instructions", metavar="TEXT", help="extra focus for the agent")

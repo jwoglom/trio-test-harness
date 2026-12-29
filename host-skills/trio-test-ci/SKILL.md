@@ -39,7 +39,7 @@ cd ~/repos/trio-test-harness
 | walk onboarding | `--walk-onboarding` |
 | what to test | `--instructions "…"`: numbered flows with the expected result of each, what to screenshot, and which phone log lines prove it (`logs trio --grep …`). The agent sees only this and the PR. |
 | enough time | `--agent-minutes N` (default 30; add the waits a flow needs, e.g. a 2 min timeout ×2) |
-| model | `--model claude-opus-5-6` (default `claude-sonnet-5-6`; `--help` lists the IDs) |
+| model | `--model claude-opus-5-6` (default `claude-sonnet-5-6`; `--help` lists the known IDs) |
 | thinking level | `--effort medium`, `high` or `xhigh` (default: Claude Code\'s own) |
 | run a harness branch's workflow | `--ref <branch>` (to try a harness change before merging it) |
 

@@ -95,9 +95,8 @@ on:
         options: [default, 40mm, 41mm, 42mm, 44mm, 45mm, 46mm, 49mm]
         default: default
       claude_model:
-        description: "Claude model for the agent"
-        type: choice
-        options: [claude-sonnet-5-6, claude-opus-5-6, claude-fable-5-2, claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5, claude-sonnet-5]
+        description: "Claude model ID for the agent. Known: claude-sonnet-5-6, claude-opus-5-6, claude-fable-5-2, claude-haiku-5-5, claude-sonnet-5-5, claude-sonnet-5, claude-sonnet-4-6, claude-opus-5-5, claude-opus-5, claude-opus-4-8, claude-opus-4-7, claude-opus-4-6, claude-fable-5-1, claude-fable-5, claude-haiku-4-5-20251001, claude-mythos-5-2, claude-mythos-5-1, claude-mythos-5"
+        type: string
         default: claude-sonnet-5-6
       claude_effort:
         description: "Thinking level (effort) for the agent (default: Claude Code's own for the model)"
@@ -198,7 +197,7 @@ on:
         type: string
         default: default
       claude_model:
-        description: "Claude model for the agent"
+        description: "Claude model ID for the agent. Known: claude-sonnet-5-6, claude-opus-5-6, claude-fable-5-2, claude-haiku-5-5, claude-sonnet-5-5, claude-sonnet-5, claude-sonnet-4-6, claude-opus-5-5, claude-opus-5, claude-opus-4-8, claude-opus-4-7, claude-opus-4-6, claude-fable-5-1, claude-fable-5, claude-haiku-4-5-20251001, claude-mythos-5-2, claude-mythos-5-1, claude-mythos-5"
         type: string
         default: claude-sonnet-5-6
       claude_effort:

@@ -612,7 +612,7 @@ gh workflow run loop-e2e-o5.yml -R jwoglom/trio-test-harness -f pump_setup=walk
 - **Submodules**: PR links / `owner/repo#N` and `NAME@branch` (or `owner/repo@branch`), space-separated.
 - **The run's PR** (read into `pr.md`, and where a comment goes) is the Trio PR, else the first submodule PR.
   `ci/inputs.py` has the mapping onto `trio-test-e2e` flags.
-- Also: build configuration, skip onboarding, fake CGM/pump, Claude model (`claude_model`, default `claude-sonnet-5-6`; the choices are in `harness/models.py`) and
+- Also: build configuration, skip onboarding, fake CGM/pump, Claude model (`claude_model`, default `claude-sonnet-5-6`; free text; known IDs are in `harness/models.py`) and
   thinking level (`claude_effort`: `medium`, `high`, `xhigh`, or `default` for Claude Code's own), extra
   agent focus, agent time limit, post PR comment, simulator device/runtime, Xcode, and what the workflow's pump has:
   `pump_setup`, `pump_scenario`, `pump_scenarios` and `faketandem_ref` (see "Tandem pump on faketandem"), or

@@ -132,12 +132,13 @@ class Combined(unittest.TestCase):
 
     def test_the_models_and_thinking_levels_are_the_harnesss(self):
         from harness.models import DEFAULT_MODEL, EFFORTS, MODELS
-        self.assertEqual(tuple(options(COMBINED["claude_model"])), MODELS)
+        self.assertEqual(COMBINED["claude_model"]["type"], "string")     # free text; the list is for reference
+        self.assertIn(", ".join(MODELS), JOB)
         self.assertEqual(COMBINED["claude_model"]["default"].strip('"'), DEFAULT_MODEL)
         self.assertEqual(tuple(options(COMBINED["claude_effort"])), ("default", *EFFORTS))
         page = (W.REPO_ROOT / "harness" / "webui.html").read_text()
-        select = page.split('<select id="claude_model"')[1].split("</select>")[0]
-        self.assertEqual(tuple(re.findall(r'value="([^"]+)"', select)), MODELS)
+        suggested = page.split('<datalist id="models">')[1].split("</datalist>")[0]
+        self.assertEqual(tuple(re.findall(r'value="([^"]+)"', suggested)), MODELS)
         self.assertNotIn("|| 'sonnet'", JOB)
 
     def test_its_choices_are_the_harnesss(self):

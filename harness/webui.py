@@ -44,7 +44,7 @@ from urllib.parse import parse_qs, urlparse
 
 from .config import CONFIG, REPO_ROOT
 from .faketandem import SCENARIOS as FT_SCENARIOS
-from .models import DEFAULT_MODEL, EFFORTS, MODELS
+from .models import DEFAULT_MODEL, EFFORTS
 from .util import HarnessError, lan_ip, log, read_json, write_json
 
 JOBS_DIR = CONFIG.runs_dir / ".webui"
@@ -311,8 +311,8 @@ class Manager:
         if conf not in ("Debug", "Release"):
             raise ValueError("configuration must be Debug or Release")
         model = text("claude_model") or DEFAULT_MODEL
-        if model not in MODELS:
-            raise ValueError(f"claude_model: {', '.join(MODELS)}")
+        if not MODEL.match(model):
+            raise ValueError("claude_model: letters, digits and . : - [ ] only")
         effort = text("claude_effort")
         if effort and effort not in EFFORTS:
             raise ValueError(f"claude_effort: {', '.join(EFFORTS)}, or blank for the default")
