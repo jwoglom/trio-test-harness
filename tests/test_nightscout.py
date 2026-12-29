@@ -426,7 +426,8 @@ class FakeTrio:
     scale = 1.0
     URL = "https://localhost:4242"
 
-    def __init__(self, connected="", refuse=None, garble=0):
+    def __init__(self, connected="", refuse=None, garble=0, banners=0):
+        self.banners = banners      # taps at the back button that a notification takes
         self.screen, self.url, self.secret, self.on, self.focus = "home", connected, "", set(), None
         self.connected, self.refuse, self.garble, self.message = bool(connected), refuse, garble, ""
         self.trusted = []
@@ -458,6 +459,9 @@ class FakeTrio:
 
     def tap(self, x, y):
         if y < 150:
+            if self.banners:
+                self.banners -= 1
+                return
             self.screen = {"connect": "nightscout", "upload": "nightscout"}[self.screen]
             return
         node = next(n for n in self.ui_tree() if n.y <= y < n.y + 60)
@@ -505,6 +509,13 @@ class Flow(unittest.TestCase):
         self.assertEqual((drv.trusted, drv.screen), (["/ca.pem"], "home"))
         self.assertNotIn("s3cret", str(self.steps))
 
+    def test_a_banner_over_the_back_button_is_waited_out(self):
+        drv = FakeTrio(banners=2)
+        NF.connect(drv)
+        self.assertEqual(drv.on, set(NF.SWITCHES))
+        with self.assertRaisesRegex(HarnessError, "does not leave"):
+            NF.connect(FakeTrio(banners=99))
+
     def test_a_field_typed_wrong_is_typed_again(self):
         drv = FakeTrio(garble=1)
         NF.connect(drv)
@@ -522,6 +533,11 @@ class Flow(unittest.TestCase):
     def test_trios_error_is_the_flows(self):
         with self.assertRaisesRegex(HarnessError, "Error: The certificate"):
             NF.connect(FakeTrio(refuse="Error: The certificate for this server is invalid"))
+
+    def test_a_profile_that_did_not_come_is_said(self):
+        N.wait_for_request.side_effect = lambda method, path, **kw: None if "profile" in path else {"n": 1}
+        NF.connect(FakeTrio())
+        self.assertEqual(self.steps[-1][0], "nightscout-no-profile")
 
     def test_nothing_uploaded_is_an_error(self):
         N.wait_for_request.return_value = None
@@ -565,6 +581,18 @@ class Pipeline(unittest.TestCase):
         with mock.patch.object(N, "record", return_value=None), mock.patch.object(N, "stop") as stop:
             pipeline.stage_nightscout(args, mock.Mock(), mock.Mock())
         stop.assert_not_called()
+
+    def test_therapy_settings_are_seeded_where_there_are_none(self):
+        from harness.flows import trio
+        with tempfile.TemporaryDirectory() as d:
+            settings = Path(d) / "Documents" / "settings"
+            settings.mkdir(parents=True)
+            (settings / "basal_profile.json").write_text("[]")
+            drv = mock.Mock(app_data_container=mock.Mock(return_value=Path(d)))
+            written = trio.preseed_therapy_settings(drv, "b")
+            self.assertEqual({p.stem for p in written}, {"insulin_sensitivities", "bg_targets", "carb_ratios"})
+            self.assertEqual((settings / "basal_profile.json").read_text(), "[]", "what the app has is kept")
+            self.assertEqual(trio.preseed_therapy_settings(drv, "b"), [])
 
     def test_a_failed_connection_is_a_setup_problem_for_the_agent(self):
         run, problems = mock.Mock(meta={"nightscout": {"version": "15.0.9", "connected": False}}), []

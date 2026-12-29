@@ -279,7 +279,7 @@ phone and Loop are refused).
 | Address | `https://localhost:<port>`: Trio takes only `https://`, so a small proxy in the harness (`harness/nsproxy.py`) ends TLS and passes everything on, WebSockets included. All of it listens on 127.0.0.1, on free ports |
 | Certificate | signed by a CA made for this checkout, whose key is deleted once it has signed that one certificate. The CA is trusted in the harness's simulator (`simctl keychain <udid> add-root-cert`), never in the Mac's keychain |
 | Secrets | the API secret is new at each start. It and the certificate's key stay in `runs/.tmp/nightscout` (0700), and are in no log, run or artifact; push tokens and the team ID in what Trio uploads are hidden |
-| Set-up | the smoke stage goes through Settings ▸ Services ▸ Nightscout: Connect (URL, API secret), then Upload ▸ Allow Uploading to Nightscout and Upload Glucose (`th nightscout connect`, `harness/flows/nightscout.py`). A set-up that fails is left to the agent, like any other |
+| Set-up | the smoke stage goes through Settings ▸ Services ▸ Nightscout: Connect (URL, API secret), then Upload ▸ Allow Uploading to Nightscout and Upload Glucose (`th nightscout connect`, `harness/flows/nightscout.py`). With onboarding pre-seeded the app also gets Trio's default therapy settings as saved ones, since it uploads no profile without them. A set-up that fails is left to the agent, like any other |
 
 `th nightscout` reads and steers it (`th nightscout --help`):
 - `status`, `entries`, `treatments`, `devicestatus`, `profile`: what Nightscout holds.

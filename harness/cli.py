@@ -297,6 +297,9 @@ def cmd_launch(args):
             if not drv.is_installed(bundle):
                 raise HarnessError(f"{bundle} not installed on the simulator; run `th install` first")
             paths = F.preseed_simulator(drv, bundle)
+            from . import nightscout as NS
+            if NS.record() and _app().key == "trio":
+                paths += F.preseed_therapy_settings(drv, bundle)
             log(f"pre-seeded onboarding: {[str(p) for p in paths]}")
         drv.launch(bundle, terminate_first=not args.resume)
         return 0

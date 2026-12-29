@@ -240,6 +240,8 @@ def stage_launch(args, bi, run):
             P.stop()
             log("stopped the pod an earlier run left: this run's pump is not a pod")
         stage_nightscout(args, drv, run)
+        if args.nightscout and args.onboarding == "preseed":
+            F.preseed_therapy_settings(drv, bi.bundle_id)       # its profile is not uploaded without them
         if args.watch:
             # The Watch app goes first: Trio's phone session checks for it once, when the phone app starts.
             from . import watch as WT

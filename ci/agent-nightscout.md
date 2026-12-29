@@ -29,5 +29,9 @@ Things to know:
   reading (up to 5 minutes) before you say that a missed entry did or did not arrive.
 - Trio gives a request 60 seconds, so a delay under that is only slow, and one over it is a failure for Trio although
   Nightscout stores what was sent.
+- "Allow Uploading to Nightscout" uploads the profile when it is turned on, and saving a therapy setting uploads it again.
+- Trio sends a glucose reading about a minute after it is stored. On `dev` in December 2026, every upload carried the
+  whole last 24 hours again (288 readings, in batches of 100) and `ZISUPLOADEDTONS` stayed 0 after it succeeded: that
+  alone is not a finding about the change you are testing.
 - Clear every failure you set before you finish.
 - `nightscout start|stop` are refused here: nothing started in this sandbox could replace what the job started outside it.

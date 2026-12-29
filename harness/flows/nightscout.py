@@ -9,7 +9,7 @@ Facts (nightscout/Trio dev, Trio/Sources/Modules/NightscoutConfig; https://triod
     connected" note to /api/v1/treatments.json; then the screen says "Connected!" and the button is "Disconnect and
     Remove". A refusal shows "Error: ...".
   * Upload: the switches "Allow Uploading to Nightscout" (off by default; turning it on uploads the profile at once) and
-    "Upload Glucose". Readings already in Trio go up with the next one that arrives, up to a day back.
+    "Upload Glucose". The profile needs saved therapy settings (trio.py, preseed_therapy_settings). Readings already in Trio go up with the next one that arrives, up to a day back.
 """
 from __future__ import annotations
 
@@ -89,6 +89,18 @@ def _back(drv: Driver) -> None:
     time.sleep(1.2)
 
 
+def _leave_connect(drv: Driver) -> None:
+    """From the Connect screen back to Nightscout's. A notification's banner ("Low Glucose Soon") lies over the back
+    button for some seconds and takes the tap, so tap again until the screen has changed."""
+    for _ in range(6):
+        _back(drv)
+        if not _on_screen(drv, DISCONNECT):
+            return
+        log("still on the Connect screen (a notification over the back button?); trying again")
+        time.sleep(3)
+    raise HarnessError("the back button does not leave Trio's Nightscout Connect screen")
+
+
 def _enter(drv: Driver, run: Run | None, url: str, secret: str) -> None:
     """Fill in the Connect screen and press its button."""
     _fill(drv, url, secure=False)
@@ -152,7 +164,7 @@ def connect(drv: Driver, run: Run | None = None) -> dict:
             drv.tap(*later.center)
             time.sleep(1.0)
     F.step(run, drv, "nightscout-connected", f"Trio connected to Nightscout at {state['url']}")
-    _back(drv)
+    _leave_connect(drv)
     _tap_row(drv, run, "Upload")
     for title in SWITCHES:
         _turn_on(drv, title)
@@ -161,6 +173,9 @@ def connect(drv: Driver, run: Run | None = None) -> dict:
     F.reset_to_home(drv, run)
     if not profile and not NS.wait_for_request("POST", "/api/v1/", since=0, timeout=0):
         raise HarnessError("Trio is connected, but nothing it uploaded has reached Nightscout (`th nightscout requests`)")
+    if not profile:
+        F.step(run, drv, "nightscout-no-profile", "Trio is connected and uploading is on, but it has not uploaded its "
+               "profile (`th logs trio --grep Profile` says why)")
     return profile or {}
 
 
