@@ -3,6 +3,7 @@ started by hand is "Combined e2e"), the comment workflow, and ./trio-test-ci, wh
 the files have one layout."""
 import importlib.machinery
 import importlib.util
+import json
 import re
 import sys
 import unittest
@@ -14,6 +15,9 @@ WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 sys.path.insert(0, str(REPO_ROOT / "ci"))
 import workflows as W  # noqa: E402  (ci/workflows.py)
 
+sys.path.insert(0, str(REPO_ROOT))
+from harness.buildoptions import OPTIONS  # noqa: E402
+
 NAMES = {("trio", "simulator"): "Trio e2e (simulator)", ("trio", "faketandem"): "Trio e2e (TandemKit)",
          ("trio", "pod-dash"): "Trio e2e (DASH)", ("trio", "pod-o5"): "Trio e2e (O5)",
          ("loop", "simulator"): "Loop e2e (simulator)", ("loop", "faketandem"): "Loop e2e (TandemKit)",
@@ -24,7 +28,7 @@ COMMON = ["submodules", "cherry_pick", "submodule_cherry_pick", "skip_onboarding
 PUMP_INPUTS = {"simulator": {"configuration"}, "faketandem": {"pump_setup", "pump_scenario", "pump_scenarios", "faketandem_ref"},
                "pod-dash": {"configuration", "pump_setup", "pod_ref"}, "pod-o5": {"configuration", "pump_setup", "pod_ref"}}
 APP_INPUTS = {"trio": {"nightscout"}, "loop": set()}        # the harness connects only Trio to Nightscout
-RENAMED = {"faketandem_ref": "pump_ref", "pod_ref": "pump_ref"}     # a caller's name -> the shared job's
+RENAMED = {name: "build_options" for name in OPTIONS}     # a caller's name -> the shared job's
 
 
 def inputs_of(text: str, trigger: str = "workflow_dispatch") -> dict[str, dict]:
@@ -125,10 +129,15 @@ class Combined(unittest.TestCase):
 
     def test_it_has_every_parameter_but_the_comment_mode(self):
         want = ["app", "trio", "submodules", "cherry_pick", "submodule_cherry_pick", "configuration", "skip_onboarding",
-                "smoke", "cgm", "pump", "pump_setup", "pump_scenario", "pump_scenarios", "pump_ref", "nightscout", "devices",
-                "watch_model", "claude_model", "claude_effort", "agent_instructions", "agent_minutes", "post_comment", "sim_device",
-                "sim_runtime", "xcode"]
+                "smoke", "cgm", "pump", "pump_setup", "pump_scenario", "pump_scenarios", "nightscout", "devices",
+                "claude_model", "claude_effort", "agent_instructions", "agent_minutes", "post_comment", "build_options"]
         self.assertEqual(list(COMBINED), want)
+        # the rest are keys of build_options, and its description names each
+        text = JOB.split("  workflow_call:", 1)[0].split("      build_options:\n", 1)[1].split("\n", 1)[0]
+        for name in OPTIONS:
+            self.assertIn(name, text)
+            self.assertNotIn(f"inputs.{name}", JOB)
+        self.assertEqual(COMBINED["build_options"]["default"], '"{}"')
         self.assertLessEqual(len(COMBINED), W.MAX_INPUTS)
         for gone in ("comment_on_run", "comment_body"):
             self.assertNotIn(f"      {gone}:", JOB)
@@ -183,6 +192,9 @@ class SharedJob(unittest.TestCase):
             for name, spec in offered.items():
                 target = "trio" if name == app else RENAMED.get(name, name)
                 want = SHARED[target]["type"]
+                if target == "build_options":
+                    self.assertIn(f'"{name}": ${{{{ toJSON(inputs.{name}) }}}}', passed[target], (app, pump))
+                    continue
                 if spec["type"] == "boolean":
                     self.assertEqual((want, passed[target]), ("boolean", f"${{{{ inputs.{name} }}}}"), name)
                 elif spec["type"] == "number":
@@ -204,14 +216,30 @@ class SharedJob(unittest.TestCase):
         self.assertRegex(JOB, r"name: Set up Go\n        if: .*inputs\.cgm == 'libre3'")
         self.assertIn("      cgm: ${{ inputs.cgm }}\n", text_of("trio", "simulator"))
 
-    def test_the_pod_ref_reaches_the_pod(self):
-        text = JOB
-        self.assertIn("IN_PUMP_REF: ${{ inputs.pump_ref }}", text)
-        self.assertIn('args+=(--pod-ref "$IN_PUMP_REF")', text)
-        self.assertIn('args+=(--faketandem-ref "$IN_PUMP_REF")', text)
-        for app in W.APPS:
-            for pump, name in (("faketandem", "faketandem_ref"), ("pod-dash", "pod_ref"), ("pod-o5", "pod_ref")):
-                self.assertEqual(with_of(text_of(app, pump))["pump_ref"], f"${{{{ inputs.{name} }}}}", (app, pump))
+    def test_a_callers_packed_options_are_ones_the_job_takes(self):
+        """What GitHub makes of each caller's build_options, with every field at its default and then filled in."""
+        from harness import buildoptions as B
+        given = {"xcode": "26.2", "sim_device": "iPhone 17 Pro", "sim_runtime": "iOS 26.3", "watch_model": "41mm",
+                 "faketandem_ref": "claude/x-1", "pod_ref": "v1.2"}
+        for (app, pump) in NAMES:
+            text = text_of(app, pump)
+            offered = inputs_of(text)
+            packed = with_of(text)["build_options"]
+            self.assertEqual((packed[0], packed[-1]), ("'", "'"), "a quoted YAML scalar")
+
+            def filled(values):
+                return re.sub(r"\$\{\{ toJSON\(inputs\.(\w+)\) \}\}", lambda m: json.dumps(values(m.group(1))), packed[1:-1])
+            blank = B.parse(filled(lambda n: offered[n].get("default", "").strip('"')), B.XCODES)
+            self.assertEqual(B.job_env(blank), B.job_env({}), (app, pump))
+            full = B.parse(filled(given.get), B.XCODES)
+            self.assertEqual(full, {n: v for n, v in given.items() if n in offered}, (app, pump))
+            B.check_emulators(full, pump, "simulator")
+
+    def test_build_options_reach_the_run(self):
+        self.assertIn("IN_BUILD_OPTIONS: ${{ inputs.build_options }}", JOB)
+        self.assertIn('args+=(--pod-ref "$IN_POD_REF")', JOB)
+        self.assertIn('args+=(--faketandem-ref "$IN_FAKETANDEM_REF")', JOB)
+        self.assertIn('args+=(--watch-model "$IN_WATCH_MODEL")', JOB)
 
     def test_nightscout_reaches_the_harness_and_node_is_set_up_only_for_it(self):
         self.assertIn("IN_NIGHTSCOUT: ${{ inputs.nightscout }}", JOB)
@@ -299,9 +327,10 @@ class TrioTestCi(unittest.TestCase):
         self.assertEqual(self.ci.workflow_fields(args(combined=True)), {})
         self.assertEqual(self.ci.workflow_fields(args(combined=True, app="loop", submodule=["o/r#1"])),
                          {"app": "loop", "submodules": "o/r#1"})
-        self.assertEqual(self.ci.workflow_fields(args(combined=True, pump="pod-o5", pod_ref="x")), {"pump": "pod-o5", "pump_ref": "x"})
+        self.assertEqual(self.ci.workflow_fields(args(combined=True, pump="pod-o5", pod_ref="x")),
+                         {"pump": "pod-o5", "build_options": '{"pod_ref": "x"}'})
         self.assertEqual(self.ci.workflow_fields(args(combined=True, pump="faketandem", faketandem_ref="y", nightscout=True)),
-                         {"pump": "faketandem", "pump_ref": "y", "nightscout": "true"})
+                         {"pump": "faketandem", "build_options": '{"faketandem_ref": "y"}', "nightscout": "true"})
         with self.assertRaises(SystemExit):
             self.ci.workflow_fields(args(combined=True, pod_ref="x"))
 

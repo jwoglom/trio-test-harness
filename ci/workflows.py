@@ -24,6 +24,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
+from harness.buildoptions import OPTIONS, WATCH_SIZES, XCODES  # noqa: E402
 from harness.models import DEFAULT_MODEL, EFFORTS, MODELS  # noqa: E402
 
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
@@ -143,7 +144,7 @@ def inputs(app: str, pump: str) -> list[tuple[str, dict]]:
                      "type": "choice", "options": ["phone", "phone+watch", "auto"], "default": "phone"}),
         ("watch_model", {"description": "Watch size when the watch is used (default: TH_WATCH_SIM_DEVICE, Apple Watch "
                                         "Series 11 (46mm))",
-                         "type": "choice", "options": ["default", "40mm", "41mm", "42mm", "44mm", "45mm", "46mm", "49mm"],
+                         "type": "choice", "options": ["default", *WATCH_SIZES],
                          "default": "default"}),
         ("claude_model", {"description": f"Claude model ID for the agent. Known: {', '.join(MODELS)}",
                           "type": "string", "default": DEFAULT_MODEL}),
@@ -156,7 +157,7 @@ def inputs(app: str, pump: str) -> list[tuple[str, dict]]:
         ("post_comment", {"description": "Post PR comment", "type": "boolean", "default": False}),
         ("sim_device", {"description": "Simulator device", "type": "string", "default": "iPhone 17"}),
         ("sim_runtime", {"description": "Simulator runtime, e.g. iOS 26.3 (blank: newest installed)", "type": "string"}),
-        ("xcode", {"description": "Xcode", "type": "choice", "options": ["26.2", "27.0"], "default": "27.0"}),
+        ("xcode", {"description": "Xcode", "type": "choice", "options": list(XCODES), "default": OPTIONS["xcode"][2]}),
     ]
     return out
 
@@ -225,14 +226,16 @@ def render(app: str, pump: str) -> str:
             # the shared job's name for the app's own PR or branch; a cleared field means the workflow's default
             fallback = ref_default(app, pump)
             lines.append(f"      trio: ${{{{ inputs.{name}{f" || '{fallback}'" if fallback else ''} }}}}")
-        elif name in ("faketandem_ref", "pod_ref"):
-            # one input in the shared job: Combined e2e's form has no room for both (MAX_INPUTS)
-            lines.append(f"      pump_ref: ${{{{ inputs.{name} }}}}")
+        elif name in OPTIONS:
+            continue
         elif spec["type"] == "number":
             # the shared job takes agent_minutes as a string: a called workflow takes only the type it declares
             lines.append(f"      {name}: ${{{{ format('{{0}}', inputs.{name}) }}}}")
         else:
             lines.append(f"      {name}: ${{{{ inputs.{name} }}}}")
+    # one input in the shared job (harness/buildoptions.py): Combined e2e's form has no room for each (MAX_INPUTS)
+    packed = ", ".join(f'"{name}": ${{{{ toJSON(inputs.{name}) }}}}' for name, _ in fields if name in OPTIONS)
+    lines.append(f"      build_options: '{{{packed} }}'")
     return "\n".join(lines) + "\n"
 
 

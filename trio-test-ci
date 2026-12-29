@@ -177,17 +177,10 @@ def workflow_fields(a: argparse.Namespace) -> dict[str, str]:
         f["pump_scenarios"] = a.pump_scenario
     elif a.pump_scenario:
         f["pump_scenario"] = a.pump_scenario
-    # one input, pump_ref, in Combined e2e, which has no room for both
-    if a.faketandem_ref:
-        f["pump_ref" if combined else "faketandem_ref"] = a.faketandem_ref
-    if a.pod_ref:
-        f["pump_ref" if combined else "pod_ref"] = a.pod_ref
     if a.nightscout:
         f["nightscout"] = "true"
     if a.devices:
         f["devices"] = a.devices
-    if a.watch_model:
-        f["watch_model"] = a.watch_model
     if a.model:
         f["claude_model"] = a.model
     if a.effort:
@@ -198,12 +191,13 @@ def workflow_fields(a: argparse.Namespace) -> dict[str, str]:
         f["agent_minutes"] = str(a.agent_minutes)
     if a.comment:
         f["post_comment"] = "true"
-    if a.sim_device:
-        f["sim_device"] = a.sim_device
-    if a.sim_runtime:
-        f["sim_runtime"] = a.sim_runtime
-    if a.xcode:
-        f["xcode"] = a.xcode
+    # inputs of their own in an app's and pump's workflow, one JSON object in Combined e2e, which has no room for each
+    names = ("faketandem_ref", "pod_ref", "watch_model", "sim_device", "sim_runtime", "xcode")
+    options = {name: getattr(a, name) for name in names if getattr(a, name)}
+    if not combined:
+        f.update(options)
+    elif options:
+        f["build_options"] = json.dumps(options)
     return f
 
 

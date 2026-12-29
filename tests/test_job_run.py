@@ -81,10 +81,19 @@ class Form(unittest.TestCase):
         self.assertEqual((f["pump_scenario"], f["watch_model"], f["devices"]), ("", "", "phone"))
         self.assertEqual(jobrun.form({"pump_scenario": "recent-doses"})["pump_scenario"], "recent-doses")
 
-    def test_the_emulators_ref_goes_to_the_web_uis_field_for_the_pump(self):
-        self.assertEqual(jobrun.form({"pump": "pod-o5", "pump_ref": "x"})["pod_ref"], "x")
-        self.assertEqual(jobrun.form({"pump": "faketandem", "pump_ref": "y"})["faketandem_ref"], "y")
-        # the names it had before, still taken
+    def test_build_options_go_to_the_web_uis_fields(self):
+        f = jobrun.form({"pump": "pod-o5", "build_options": '{"pod_ref": "x", "xcode": "26.4", "watch_model": "41mm"}'})
+        self.assertEqual((f["pod_ref"], f["xcode"], f["watch_model"]), ("x", "/Applications/Xcode_26.4.app", "41mm"))
+        self.assertNotIn("build_options", f)
+        self.assertEqual(jobrun.form({"build_options": "{}"}), jobrun.form({}))
+        f = webui.Manager.validate(jobrun.form({"cgm": "libre3", "build_options": '{"libre3sim_ref": "abc"}'}))
+        self.assertEqual(webui._job_env(f)["TH_LIBRE3SIM_REF"], "abc")
+        for bad in ('{"xcod": "26.2"}', "[]", '{"pod_ref": "x"}'):
+            with self.assertRaisesRegex(HarnessError, "build_options"):
+                jobrun.form({"build_options": bad})
+        with self.assertRaisesRegex(HarnessError, "on its own"):
+            jobrun.form({"xcode": "26.2", "build_options": '{"xcode": "27.0"}'})
+        # the names they had before, still taken
         self.assertEqual(jobrun.form(jobrun.parse_fields(["pump=pod-dash", "pod_ref=x"]))["pod_ref"], "x")
 
     def test_nightscout(self):

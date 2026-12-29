@@ -232,6 +232,8 @@ def _job_env(inp: dict) -> dict:
             env["TH_SIM_DEVICE"] = inp["sim_device"]
         if inp.get("sim_runtime"):
             env["TH_SIM_RUNTIME"] = inp["sim_runtime"]
+        if inp.get("libre3sim_ref"):
+            env["TH_LIBRE3SIM_REF"] = inp["libre3sim_ref"]
     return env
 
 
@@ -348,6 +350,9 @@ class Manager:
         pod_ref = text("pod_ref", 100)
         if pod_ref and not re.fullmatch(r"[\w./-]+", pod_ref):
             raise ValueError("pod_ref: letters, digits and . / - _ only")
+        libre3sim_ref = text("libre3sim_ref", 100)      # from `job run`; the page has no field for it
+        if libre3sim_ref and not re.fullmatch(r"[\w./-]+", libre3sim_ref):
+            raise ValueError("libre3sim_ref: letters, digits and . / - _ only")
         # several presets, run one after another (harness/rounds.py), override the single choice
         pump_scenario = text("pump_scenarios", 1000) or pump_scenario
         if pump_scenario and pump != "faketandem":
@@ -378,7 +383,7 @@ class Manager:
                 "sim_device": text("sim_device", 100), "sim_runtime": text("sim_runtime", 100),
                 "devices": devices, "watch_model": text("watch_model", 100),
                 "pump": pump, "pump_setup": pump_setup, "pump_scenario": pump_scenario, "faketandem_ref": faketandem_ref,
-                "pod_ref": pod_ref, "cgm": cgm, "nightscout": nightscout}
+                "pod_ref": pod_ref, "libre3sim_ref": libre3sim_ref, "cgm": cgm, "nightscout": nightscout}
 
     # --- running ---
 
