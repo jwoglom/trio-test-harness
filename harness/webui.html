@@ -161,11 +161,27 @@ button.small{padding:2px 9px;font-size:12px;margin-top:8px;display:block}
     </fieldset>
     <div class="section">
     <label class="check" style="margin-top:0"><input type="checkbox" name="agent" checked>Trigger agent</label>
-    <datalist id="models"><option value="sonnet"><option value="opus"><option value="haiku"></datalist>
+    <datalist id="models">
+      <option value="claude-sonnet-5-6">
+      <option value="claude-opus-5-6">
+      <option value="claude-fable-5-2">
+      <option value="claude-haiku-5-5">
+      <option value="claude-sonnet-5-5">
+      <option value="claude-sonnet-5">
+      <option value="claude-sonnet-4-6">
+      <option value="claude-opus-5-5">
+      <option value="claude-opus-5">
+      <option value="claude-opus-4-8">
+      <option value="claude-opus-4-7">
+      <option value="claude-opus-4-6"></datalist>
     <fieldset id="agentfields">
       <div class="row">
         <div><label for="claude_model">Claude model</label>
-          <input type="text" id="claude_model" name="claude_model" value="sonnet" list="models"></div>
+          <input type="text" id="claude_model" name="claude_model" value="claude-sonnet-5-6" list="models"></div>
+        <div><label for="claude_effort">Thinking level</label>
+          <select id="claude_effort" name="claude_effort"><option value="" selected>default</option>
+            <option value="medium">medium</option><option value="high">high</option>
+            <option value="xhigh">xhigh</option></select></div>
         <div><label for="agent_minutes">Time limit (min)</label>
           <input type="number" id="agent_minutes" name="agent_minutes" value="30" min="1" max="180"></div>
       </div>
@@ -408,7 +424,7 @@ function renderHead(j) {
   const repo = i.app === "loop" ? "LoopWorkspace" : "Trio";
   const facts = [["App", i.app === "loop" ? "Loop" : "Trio"], ["Target", i.target], [repo, i.trio || "(default)"],
     [`${repo} cherry-picks`, i.cherry_pick], ["Submodule overrides", i.submodules], ["Submodule cherry-picks", i.submodule_cherry_pick], ["PR", j.pr],
-    ["Agent", i.agent === false ? "not triggered" : `${i.claude_model}, ${i.agent_minutes} min`], ["Configuration", i.configuration],
+    ["Agent", i.agent === false ? "not triggered" : `${i.claude_model}${i.claude_effort ? ` (${i.claude_effort})` : ""}, ${i.agent_minutes} min`], ["Configuration", i.configuration],
     ["Focus", i.agent_instructions], ["Run", j.run_name], ["Started", when(j.created)]].filter(f => f[1]);
   $("#jobhead").innerHTML = `
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">

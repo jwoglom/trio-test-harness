@@ -183,7 +183,7 @@ class NextRound(unittest.TestCase):
                     mock.patch("harness.pipeline.stage_smoke"):
                 r = R.next_round(tmp)
             self.assertEqual(r["scenario"], "recent-doses")
-            self.assertEqual(seen["saved_to"], Path(tmp) / "faketandem" / "1-pump-reset")
+            self.assertEqual(seen["saved_to"], Path(tmp).resolve() / "faketandem" / "1-pump-reset")
             a = seen["args"]
             self.assertEqual((a.pump_scenario, a.pump_setup, a.reinstall, a.faketandem_reuse),
                              ("recent-doses", "preseed", True, {"pid": 1}))

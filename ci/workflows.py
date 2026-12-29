@@ -23,6 +23,9 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+from harness.models import DEFAULT_MODEL, EFFORTS, MODELS  # noqa: E402
+
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 MAX_INPUTS = 25         # workflow_dispatch takes no more
 
@@ -68,7 +71,6 @@ def workflow_name(app: str, pump: str) -> str:
 
 
 def scenarios() -> list[str]:
-    sys.path.insert(0, str(REPO_ROOT))
     from harness.faketandem import SCENARIOS
     return list(SCENARIOS)
 
@@ -135,8 +137,11 @@ def inputs(app: str, pump: str) -> list[tuple[str, dict]]:
                                         "Series 11 (46mm))",
                          "type": "choice", "options": ["default", "40mm", "41mm", "42mm", "44mm", "45mm", "46mm", "49mm"],
                          "default": "default"}),
-        ("claude_model", {"description": "Claude model for the agent (sonnet, opus, haiku, or a model ID)",
-                          "type": "string", "default": "sonnet"}),
+        ("claude_model", {"description": f"Claude model ID for the agent. Known: {', '.join(MODELS)}",
+                          "type": "string", "default": DEFAULT_MODEL}),
+        ("claude_effort", {"description": "Thinking level (effort) for the agent (default: Claude Code's own for the "
+                                          "model)",
+                           "type": "choice", "options": ["default", *EFFORTS], "default": "default"}),
         ("agent_instructions", {"description": "Extra focus for the agent", "type": "string"}),
         ("agent_minutes", {"description": "Agent time limit (minutes)" + (", per pump scenario" if tandem else ""),
                            "type": "number", "default": 30}),

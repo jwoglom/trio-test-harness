@@ -95,9 +95,14 @@ on:
         options: [default, 40mm, 41mm, 42mm, 44mm, 45mm, 46mm, 49mm]
         default: default
       claude_model:
-        description: "Claude model for the agent (sonnet, opus, haiku, or a model ID)"
+        description: "Claude model ID for the agent. Known: claude-sonnet-5-6, claude-opus-5-6, claude-fable-5-2, claude-haiku-5-5, claude-sonnet-5-5, claude-sonnet-5, claude-sonnet-4-6, claude-opus-5-5, claude-opus-5, claude-opus-4-8, claude-opus-4-7, claude-opus-4-6"
         type: string
-        default: sonnet
+        default: claude-sonnet-5-6
+      claude_effort:
+        description: "Thinking level (effort) for the agent (default: Claude Code's own for the model)"
+        type: choice
+        options: [default, medium, high, xhigh]
+        default: default
       agent_instructions:
         description: "Extra focus for the agent"
         type: string
@@ -192,9 +197,13 @@ on:
         type: string
         default: default
       claude_model:
-        description: "Claude model for the agent (sonnet, opus, haiku, or a model ID)"
+        description: "Claude model ID for the agent. Known: claude-sonnet-5-6, claude-opus-5-6, claude-fable-5-2, claude-haiku-5-5, claude-sonnet-5-5, claude-sonnet-5, claude-sonnet-4-6, claude-opus-5-5, claude-opus-5, claude-opus-4-8, claude-opus-4-7, claude-opus-4-6"
         type: string
-        default: sonnet
+        default: claude-sonnet-5-6
+      claude_effort:
+        description: "Thinking level (effort) for the agent (default: Claude Code's own for the model)"
+        type: string
+        default: default
       agent_instructions:
         description: "Extra focus for the agent"
         type: string
@@ -357,7 +366,9 @@ jobs:
         env:
           # The Console API key over the subscription's OAuth token: Console credits, not the plan's weekly limit.
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          CLAUDE_MODEL: ${{ inputs.claude_model || 'sonnet' }}
+          CLAUDE_MODEL: ${{ inputs.claude_model || 'claude-sonnet-5-6' }}
+          # blank: no --effort, Claude Code's own default
+          AGENT_EFFORT: ${{ inputs.claude_effort != 'default' && inputs.claude_effort || '' }}
           RUN_DIR: ${{ steps.e2e.outputs.run_dir }}
           ROUNDS: ${{ steps.e2e.outputs.rounds || '1' }}
         run: |
@@ -441,7 +452,7 @@ jobs:
             # TH_JOB_AGENT: nothing this agent runs may start another job (harness/jobguard.py, trio-test-ci)
             TH_JOB_AGENT=1 TH_AGENT_DEADLINE=$deadline TH_AGENT_STOP=$stop \
                 perl -e 'alarm shift; exec @ARGV or die "exec: $!"' "$(( stop - start ))" \
-                claude -p "$prompt" --model "$CLAUDE_MODEL" --output-format stream-json --verbose \
+                claude -p "$prompt" --model "$CLAUDE_MODEL" ${AGENT_EFFORT:+--effort "$AGENT_EFFORT"} --output-format stream-json --verbose \
                 --permission-mode dontAsk --permission-prompts none --settings "$RUNNER_TEMP/claude-settings.json" \
                 --append-system-prompt "$(cat ci/agent-limits.md)" \
                 --allowedTools "Bash(./trio-test-harness:*)" "Bash(./bin/th:*)" "Bash(sleep:*)" Read Glob Grep \
@@ -517,7 +528,9 @@ jobs:
         env:
           # The Console API key over the subscription's OAuth token: Console credits, not the plan's weekly limit.
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          CLAUDE_MODEL: ${{ inputs.claude_model || 'sonnet' }}
+          CLAUDE_MODEL: ${{ inputs.claude_model || 'claude-sonnet-5-6' }}
+          # blank: no --effort, Claude Code's own default
+          AGENT_EFFORT: ${{ inputs.claude_effort != 'default' && inputs.claude_effort || '' }}
           RUN_DIR: ${{ steps.e2e.outputs.run_dir }}
         run: |
           set -euo pipefail
@@ -528,7 +541,7 @@ jobs:
           print(t.format(run_dir=os.environ["RUN_DIR"], extra=os.environ["EXTRA"]))')
           python3 ci/claude-sandbox.py "$RUNNER_TEMP/claude-settings.json"
           # TH_JOB_AGENT: nothing this agent runs may start another job (harness/jobguard.py, trio-test-ci)
-          TH_JOB_AGENT=1 claude -p "$prompt" --model "$CLAUDE_MODEL" --output-format stream-json --verbose \
+          TH_JOB_AGENT=1 claude -p "$prompt" --model "$CLAUDE_MODEL" ${AGENT_EFFORT:+--effort "$AGENT_EFFORT"} --output-format stream-json --verbose \
             --permission-mode dontAsk --permission-prompts none --settings "$RUNNER_TEMP/claude-settings.json" \
             --append-system-prompt "$(cat ci/review-limits.md)" \
             --allowedTools Read Glob Grep \

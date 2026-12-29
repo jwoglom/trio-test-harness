@@ -37,11 +37,12 @@ from .util import HarnessError
 # to the workflow
 INPUTS = ("app", "trio", "submodules", "cherry_pick", "submodule_cherry_pick", "configuration", "skip_onboarding",
           "smoke", "pump", "pump_setup", "pump_scenario", "pump_scenarios", "faketandem_ref", "pod_ref", "devices",
-          "watch_model", "claude_model", "agent_instructions", "agent_minutes", "post_comment", "sim_device",
+          "watch_model", "claude_model", "claude_effort",
+          "agent_instructions", "agent_minutes", "post_comment", "sim_device",
           "sim_runtime", "xcode")
 BOOLEANS = ("skip_onboarding", "smoke", "post_comment")
 # Values that mean "none" in the workflow (its shell step drops them), and blank to the web UI
-BLANK_WHEN = {"pump_scenario": "none", "watch_model": "default"}
+BLANK_WHEN = {"pump_scenario": "none", "watch_model": "default", "claude_effort": "default"}
 XCODE_VERSION = re.compile(r"\d+(?:\.\d+)*")
 TARGETS = ("simulator", "rooted-vnc")
 
