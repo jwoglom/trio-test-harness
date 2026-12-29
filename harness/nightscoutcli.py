@@ -125,7 +125,7 @@ def run(args, run_of=None, driver=None, target: str = "sim") -> int:
               else "\n".join(N.summary(s)))
         return 0
     if sub in LISTS:
-        docs = N.collection(sub, args.last)
+        docs = N.collection(sub, args.last or (100000 if args.count else 20))
         if args.json:
             print(json.dumps(docs, indent=2))
         elif args.count:
@@ -204,9 +204,9 @@ def add_parsers(sp) -> None:
     for name, what in (("entries", "glucose readings"), ("treatments", "boluses, carbs, temp basals, notes"),
                        ("devicestatus", "what the app reported of its loop and pump")):
         c = sp.add_parser(name, help=f"what Nightscout holds: {what}, newest first")
-        c.add_argument("--last", type=int, default=20, metavar="N", help="how many (default 20)")
+        c.add_argument("--last", type=int, metavar="N", help="how many (default 20; with --count all)")
         c.add_argument("--json", action="store_true", help="the documents whole")
-        c.add_argument("--count", action="store_true", help="print only how many there are, up to --last")
+        c.add_argument("--count", action="store_true", help="print only how many there are")
     pf = sp.add_parser("profile", help="the newest profile the app uploaded, as JSON (push token and team ID hidden)")
     pf.add_argument("--field", metavar="A.B", help="e.g. store.default.basal")
     rq = sp.add_parser("requests", help="every request the API got, with its status: a reading uploaded twice is two "

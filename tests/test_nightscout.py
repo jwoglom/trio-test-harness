@@ -499,6 +499,7 @@ class Flow(unittest.TestCase):
         self.steps = []
         for p in (mock.patch.object(NF.F, "step", side_effect=lambda run, drv, action, note="": self.steps.append((action, note))),
                   mock.patch.object(NF.F, "reset_to_home", side_effect=lambda drv, run=None: setattr(drv, "screen", "home")),
+                  mock.patch.object(NF.F, "back_to_home", side_effect=lambda drv, hops=4: setattr(drv, "screen", "home")),
                   mock.patch.object(NF.F, "open_settings", side_effect=lambda drv: setattr(drv, "screen", "settings")),
                   mock.patch.object(N, "current", return_value={"url": FakeTrio.URL, "ca": "/ca.pem"}),
                   mock.patch.object(N, "api_secret", return_value="s3cretS3cret"),
@@ -535,6 +536,12 @@ class Flow(unittest.TestCase):
         drv.screen, drv.lost = "upload", 99
         with self.assertRaisesRegex(HarnessError, "did not turn on .tapped"):
             NF._turn_on(drv, NF.SWITCHES[0])
+
+    def test_it_ends_on_the_home_screen_whatever_the_tab_bar_says(self):
+        NF.F.reset_to_home.side_effect = lambda drv, run=None: True     # sees the tab bar, and leaves Upload in front
+        drv = FakeTrio()
+        NF.connect(drv)
+        self.assertEqual(drv.screen, "home")
 
     def test_a_field_typed_wrong_is_typed_again(self):
         drv = FakeTrio(garble=1)
@@ -630,6 +637,14 @@ class Pipeline(unittest.TestCase):
                 notes = N.agent_notes(d)
                 self.assertIn(words, notes)
                 self.assertNotRegex(notes, r"\{(version|state)\}")
+
+    def test_count_is_of_all_it_holds(self):
+        from harness import cli, nightscoutcli
+        for argv, n in ((["--count"], 100000), ([], 20), (["--last", "5", "--count"], 5)):
+            args = cli.build_parser().parse_args(["nightscout", "entries", *argv])
+            with mock.patch.object(N, "collection", return_value=[]) as got, mock.patch("builtins.print"):
+                nightscoutcli.run(args, None, None, "sim")
+            got.assert_called_once_with("entries", n)
 
     def test_every_command_the_notes_name_exists(self):
         from harness import cli

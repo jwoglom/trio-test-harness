@@ -152,6 +152,18 @@ def _wait_connected(drv: Driver) -> None:
     raise HarnessError(f"Trio did not connect to Nightscout in {CONNECT_TIMEOUT} s")
 
 
+def _go_home(drv: Driver, run: Run | None) -> None:
+    """The home screen. trio.py's at_home goes by the tab bar, which the Upload screen has too, so its tab is tapped
+    until that screen has gone."""
+    F.reset_to_home(drv, run)
+    for _ in range(TAPS):
+        if not _on_screen(drv, SWITCHES[0]):
+            return
+        F.back_to_home(drv, hops=0)
+        time.sleep(1.5)
+    log("still on Trio's Nightscout Upload screen")
+
+
 def _turn_on(drv: Driver, title: str) -> None:
     for i in range(TAPS + 1):
         point = TK._switch_point(drv, title)
@@ -192,7 +204,7 @@ def connect(drv: Driver, run: Run | None = None) -> dict:
         _turn_on(drv, title)
     F.step(run, drv, "nightscout-upload-on", " and ".join(SWITCHES) + " are on")
     profile = NS.wait_for_request("POST", "/api/v1/profile", since=since, timeout=45)
-    F.reset_to_home(drv, run)
+    _go_home(drv, run)
     if not profile and not NS.wait_for_request("POST", "/api/v1/", since=0, timeout=0):
         raise HarnessError("Trio is connected, but nothing it uploaded has reached Nightscout (`th nightscout requests`)")
     if not profile:
