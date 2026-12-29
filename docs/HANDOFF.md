@@ -341,6 +341,8 @@ built with libre3sim's own pin and 7 patches, not g7sim's 14, so that `IMPOSSIBL
   180` showed at the next forwarded reading, 5 minutes later; after `disconnect` the app was back in 0.1 s by itself and
   readings went on. The sensor's log is in the run's `libre3/`. LibreLoop's lines are not kept in the artifact (`logs device
   --save` keeps them, but LibreLoop also logs its made-up session keys there).
+- The default path (`--cgm simulator`) after these changes: Actions run 52601011763 on Trio `dev` fec2b9613b set up the
+  Glucose Simulator and the Pump Simulator as before, stored a new reading and ran an oref cycle; no libre3sim was started.
 - Not verified: `out-of-range`, `terminate`, `new` and `start --age 0` against the app (against libre3sim or a stub only);
   the web UI's CGM option and `job run -f cgm=libre3`; `--pump faketandem` with it (allowed: TandemKit's virtual pump does
   not use CoreBluetooth, and the LibreLoop Trio `feat/tandem` pins, dbe4f9c, has the libre3sim support);
