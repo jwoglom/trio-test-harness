@@ -3,6 +3,7 @@ started by hand is "Combined e2e"), the comment workflow, and ./trio-test-ci, wh
 the files have one layout."""
 import importlib.machinery
 import importlib.util
+import json
 import re
 import sys
 import unittest
@@ -14,6 +15,9 @@ WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 sys.path.insert(0, str(REPO_ROOT / "ci"))
 import workflows as W  # noqa: E402  (ci/workflows.py)
 
+sys.path.insert(0, str(REPO_ROOT))
+from harness.buildoptions import OPTIONS  # noqa: E402
+
 NAMES = {("trio", "simulator"): "Trio e2e (simulator)", ("trio", "faketandem"): "Trio e2e (TandemKit)",
          ("trio", "pod-dash"): "Trio e2e (DASH)", ("trio", "pod-o5"): "Trio e2e (O5)",
          ("loop", "simulator"): "Loop e2e (simulator)", ("loop", "faketandem"): "Loop e2e (TandemKit)",
@@ -23,6 +27,8 @@ COMMON = ["submodules", "cherry_pick", "submodule_cherry_pick", "skip_onboarding
           "xcode"]
 PUMP_INPUTS = {"simulator": {"configuration"}, "faketandem": {"pump_setup", "pump_scenario", "pump_scenarios", "faketandem_ref"},
                "pod-dash": {"configuration", "pump_setup", "pod_ref"}, "pod-o5": {"configuration", "pump_setup", "pod_ref"}}
+APP_INPUTS = {"trio": {"nightscout"}, "loop": set()}        # the harness connects only Trio to Nightscout
+RENAMED = {name: "build_options" for name in OPTIONS}     # a caller's name -> the shared job's
 
 
 def inputs_of(text: str, trigger: str = "workflow_dispatch") -> dict[str, dict]:
@@ -88,7 +94,7 @@ class Inputs(unittest.TestCase):
             self.assertEqual(list(got)[0], app, "the app's own PR or branch comes first, under the app's name")
             # the simulated Libre 3: Trio's driver only, and not beside a pod (harness/libre3.py)
             cgm = {"cgm"} if app == "trio" and not pump.startswith("pod-") else set()
-            self.assertEqual(set(got), {app, *COMMON, *PUMP_INPUTS[pump], *cgm}, (app, pump))
+            self.assertEqual(set(got), {app, *COMMON, *PUMP_INPUTS[pump], *APP_INPUTS[app], *cgm}, (app, pump))
             self.assertLessEqual(len(got), W.MAX_INPUTS)
 
     def test_tandemkit_offers_every_scenario_in_order(self):
@@ -123,10 +129,15 @@ class Combined(unittest.TestCase):
 
     def test_it_has_every_parameter_but_the_comment_mode(self):
         want = ["app", "trio", "submodules", "cherry_pick", "submodule_cherry_pick", "configuration", "skip_onboarding",
-                "smoke", "cgm", "pump", "pump_setup", "pump_scenario", "pump_scenarios", "faketandem_ref", "pod_ref", "devices",
-                "watch_model", "claude_model", "claude_effort", "agent_instructions", "agent_minutes", "post_comment", "sim_device",
-                "sim_runtime", "xcode"]
+                "smoke", "cgm", "pump", "pump_setup", "pump_scenario", "pump_scenarios", "nightscout", "devices",
+                "claude_model", "claude_effort", "agent_instructions", "agent_minutes", "post_comment", "build_options"]
         self.assertEqual(list(COMBINED), want)
+        # the rest are keys of build_options, and its description names each
+        text = JOB.split("  workflow_call:", 1)[0].split("      build_options:\n", 1)[1].split("\n", 1)[0]
+        for name in OPTIONS:
+            self.assertIn(name, text)
+            self.assertNotIn(f"inputs.{name}", JOB)
+        self.assertEqual(COMBINED["build_options"]["default"], '"{}"')
         self.assertLessEqual(len(COMBINED), W.MAX_INPUTS)
         for gone in ("comment_on_run", "comment_body"):
             self.assertNotIn(f"      {gone}:", JOB)
@@ -177,10 +188,13 @@ class SharedJob(unittest.TestCase):
             self.assertEqual((passed["app"], passed["pump"]), (app, pump))
             self.assertEqual(set(passed) - set(SHARED), set(), (app, pump))
             # everything offered is passed on, the app's own PR or branch as `trio`
-            self.assertEqual(set(passed), {"app", "pump", "trio", *(set(offered) - {app})}, (app, pump))
+            self.assertEqual(set(passed), {"app", "pump", "trio", *(RENAMED.get(n, n) for n in set(offered) - {app})}, (app, pump))
             for name, spec in offered.items():
-                target = "trio" if name == app else name
+                target = "trio" if name == app else RENAMED.get(name, name)
                 want = SHARED[target]["type"]
+                if target == "build_options":
+                    self.assertIn(f'"{name}": ${{{{ toJSON(inputs.{name}) }}}}', passed[target], (app, pump))
+                    continue
                 if spec["type"] == "boolean":
                     self.assertEqual((want, passed[target]), ("boolean", f"${{{{ inputs.{name} }}}}"), name)
                 elif spec["type"] == "number":
@@ -202,11 +216,37 @@ class SharedJob(unittest.TestCase):
         self.assertRegex(JOB, r"name: Set up Go\n        if: .*inputs\.cgm == 'libre3'")
         self.assertIn("      cgm: ${{ inputs.cgm }}\n", text_of("trio", "simulator"))
 
-    def test_the_pod_ref_reaches_the_pod(self):
-        text = JOB
-        self.assertIn("IN_POD_REF: ${{ inputs.pod_ref }}", text)
-        self.assertIn('args+=(--pod-ref "$IN_POD_REF")', text)
-        self.assertIn('args+=(--faketandem-ref "$IN_FAKETANDEM_REF")', text)
+    def test_a_callers_packed_options_are_ones_the_job_takes(self):
+        """What GitHub makes of each caller's build_options, with every field at its default and then filled in."""
+        from harness import buildoptions as B
+        given = {"xcode": "26.2", "sim_device": "iPhone 17 Pro", "sim_runtime": "iOS 26.3", "watch_model": "41mm",
+                 "faketandem_ref": "claude/x-1", "pod_ref": "v1.2"}
+        for (app, pump) in NAMES:
+            text = text_of(app, pump)
+            offered = inputs_of(text)
+            packed = with_of(text)["build_options"]
+            self.assertEqual((packed[0], packed[-1]), ("'", "'"), "a quoted YAML scalar")
+
+            def filled(values):
+                return re.sub(r"\$\{\{ toJSON\(inputs\.(\w+)\) \}\}", lambda m: json.dumps(values(m.group(1))), packed[1:-1])
+            blank = B.parse(filled(lambda n: offered[n].get("default", "").strip('"')), B.XCODES)
+            self.assertEqual(B.job_env(blank), B.job_env({}), (app, pump))
+            full = B.parse(filled(given.get), B.XCODES)
+            self.assertEqual(full, {n: v for n, v in given.items() if n in offered}, (app, pump))
+            B.check_emulators(full, pump, "simulator")
+
+    def test_build_options_reach_the_run(self):
+        self.assertIn("IN_BUILD_OPTIONS: ${{ inputs.build_options }}", JOB)
+        self.assertIn('args+=(--pod-ref "$IN_POD_REF")', JOB)
+        self.assertIn('args+=(--faketandem-ref "$IN_FAKETANDEM_REF")', JOB)
+        self.assertIn('args+=(--watch-model "$IN_WATCH_MODEL")', JOB)
+
+    def test_nightscout_reaches_the_harness_and_node_is_set_up_only_for_it(self):
+        self.assertIn("IN_NIGHTSCOUT: ${{ inputs.nightscout }}", JOB)
+        self.assertIn('if [ "$IN_NIGHTSCOUT" = true ]; then args+=(--nightscout); fi', JOB)
+        self.assertIn("        if: inputs.nightscout\n        uses: actions/setup-node@", JOB)
+        self.assertIn("        if: always() && inputs.nightscout\n", JOB)
+        self.assertEqual((COMBINED["nightscout"]["default"], SHARED["nightscout"]["default"]), ("false", "false"))
 
 
 class Comment(unittest.TestCase):
@@ -230,7 +270,8 @@ class Comment(unittest.TestCase):
 def args(**kw) -> Namespace:
     base = dict(trio="", app=None, submodule=[], submodule_cherry_pick=[], cherry_pick=[], configuration=None,
                 walk_onboarding=False, no_smoke=False, cgm=None, pump=None, pump_setup=None, pump_scenario=None,
-                faketandem_ref=None, pod_ref=None, devices=None, watch_model=None, model=None, effort=None, instructions=None,
+                faketandem_ref=None, pod_ref=None, nightscout=False, devices=None, watch_model=None, model=None, effort=None,
+                instructions=None,
                 agent_minutes=None, comment=False, sim_device=None, sim_runtime=None, xcode=None, combined=False)
     return Namespace(**{**base, **kw})
 
@@ -265,6 +306,7 @@ class TrioTestCi(unittest.TestCase):
         self.assertEqual(self.ci.workflow_fields(args(pump="pod-dash", pod_ref="my-branch"))["pod_ref"], "my-branch")
         self.assertEqual(self.ci.workflow_fields(args(pump="faketandem", pump_scenario="a,b")), {"pump_scenarios": "a,b"})
         self.assertEqual(self.ci.workflow_fields(args()), {})
+        self.assertEqual(self.ci.workflow_fields(args(nightscout=True)), {"nightscout": "true"})
 
     def test_combined_sends_the_app_and_the_pump_as_inputs(self):
         self.assertEqual(self.ci.workflow_file("loop", "pod-o5", combined=True), "e2e.yml")
@@ -285,6 +327,10 @@ class TrioTestCi(unittest.TestCase):
         self.assertEqual(self.ci.workflow_fields(args(combined=True)), {})
         self.assertEqual(self.ci.workflow_fields(args(combined=True, app="loop", submodule=["o/r#1"])),
                          {"app": "loop", "submodules": "o/r#1"})
+        self.assertEqual(self.ci.workflow_fields(args(combined=True, pump="pod-o5", pod_ref="x")),
+                         {"pump": "pod-o5", "build_options": '{"pod_ref": "x"}'})
+        self.assertEqual(self.ci.workflow_fields(args(combined=True, pump="faketandem", faketandem_ref="y", nightscout=True)),
+                         {"pump": "faketandem", "build_options": '{"faketandem_ref": "y"}', "nightscout": "true"})
         with self.assertRaises(SystemExit):
             self.ci.workflow_fields(args(combined=True, pod_ref="x"))
 
@@ -299,7 +345,8 @@ class TrioTestCi(unittest.TestCase):
     def test_an_option_of_another_pump_is_refused_here(self):
         for kw in (dict(pump_setup="walk"), dict(pump_scenario="recent-doses"), dict(faketandem_ref="x"), dict(pod_ref="x"),
                    dict(pump="faketandem", pod_ref="x"), dict(pump="pod-dash", pump_scenario="recent-doses"),
-                   dict(pump="pod-o5", faketandem_ref="x"), dict(pump="faketandem", configuration="Release")):
+                   dict(pump="pod-o5", faketandem_ref="x"), dict(pump="faketandem", configuration="Release"),
+                   dict(app="loop", nightscout=True), dict(app="loop", nightscout=True, combined=True)):
             with self.assertRaises(SystemExit, msg=kw):
                 self.ci.workflow_fields(args(**kw))
 

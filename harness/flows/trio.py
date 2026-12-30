@@ -86,6 +86,31 @@ def preseed_onboarding(container: Path) -> list[Path]:
     return written
 
 
+# Trio's own defaults (Trio/Resources/json/defaults/settings), which its editors show until something is saved
+THERAPY_SETTINGS = {
+    "basal_profile": [{"start": "00:00:00", "minutes": 0, "rate": 0.1}],
+    "insulin_sensitivities": {"units": "mg/dL", "user_preferred_units": "mg/dL",
+                              "sensitivities": [{"sensitivity": 200, "offset": 0, "start": "00:00:00"}]},
+    "bg_targets": {"units": "mg/dL", "user_preferred_units": "mg/dL",
+                   "targets": [{"low": 110, "high": 110, "start": "00:00:00", "offset": 0}]},
+    "carb_ratios": {"units": "grams", "schedule": [{"start": "00:00:00", "offset": 0, "ratio": 30}]},
+}
+
+
+def preseed_therapy_settings(drv: Driver, bundle_id: str) -> list[Path]:
+    """The therapy settings a walked onboarding would have saved, where the app has none (simulator only). Without the
+    files Trio skips the upload of its profile to Nightscout ("Profile upload skipped: ... could not be loaded")."""
+    folder = drv.app_data_container(bundle_id) / "Documents" / "settings"
+    folder.mkdir(parents=True, exist_ok=True)
+    written = []
+    for name, value in THERAPY_SETTINGS.items():
+        p = folder / f"{name}.json"
+        if not p.exists():
+            p.write_text(json.dumps(value, indent=2))
+            written.append(p)
+    return written
+
+
 def reset_after_install(drv: Driver, bundle_id: str) -> None:
     """Trio's state is in its data container, which a new install starts empty."""
 

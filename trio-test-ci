@@ -92,6 +92,8 @@ def parse_args(argv=None) -> argparse.Namespace:
                         "(pump_scenarios); auto lets a small model pick up to 4 from the PRs")
     p.add_argument("--faketandem-ref", metavar="REF", help="faketandem branch, tag or sha (default main)")
     p.add_argument("--pod-ref", metavar="REF", help="with a pod pump: LoopKit/pod branch or tag (default main)")
+    p.add_argument("--nightscout", action="store_true",
+                   help="Trio: run a real Nightscout beside the simulator and connect the app to it, uploads on")
     p.add_argument("--devices", choices=["phone", "phone+watch", "auto"],
                    help="phone (default), phone+watch (the app's Watch app on a paired watch simulator), or auto (a small "
                         "model decides from the app's and submodules' PRs)")
@@ -142,6 +144,7 @@ def workflow_fields(a: argparse.Namespace) -> dict[str, str]:
     only("--faketandem-ref", a.faketandem_ref, tandem, "--pump faketandem")
     only("--pod-ref", a.pod_ref, pod, "--pump pod-dash or pod-o5")
     only("--cgm libre3", a.cgm == "libre3", app == "trio" and not pod, "--app trio with --pump simulator or faketandem")
+    only("--nightscout", a.nightscout, app == "trio", "--app trio (the harness has no flow for Loop's Nightscout service)")
     if tandem and a.configuration == "Release":
         sys.exit("trio-test-ci: --pump faketandem builds Debug only (TandemKit's virtual pump is not in a Release build)")
     combined = getattr(a, "combined", False)
@@ -174,14 +177,10 @@ def workflow_fields(a: argparse.Namespace) -> dict[str, str]:
         f["pump_scenarios"] = a.pump_scenario
     elif a.pump_scenario:
         f["pump_scenario"] = a.pump_scenario
-    if a.faketandem_ref:
-        f["faketandem_ref"] = a.faketandem_ref
-    if a.pod_ref:
-        f["pod_ref"] = a.pod_ref
+    if a.nightscout:
+        f["nightscout"] = "true"
     if a.devices:
         f["devices"] = a.devices
-    if a.watch_model:
-        f["watch_model"] = a.watch_model
     if a.model:
         f["claude_model"] = a.model
     if a.effort:
@@ -192,12 +191,13 @@ def workflow_fields(a: argparse.Namespace) -> dict[str, str]:
         f["agent_minutes"] = str(a.agent_minutes)
     if a.comment:
         f["post_comment"] = "true"
-    if a.sim_device:
-        f["sim_device"] = a.sim_device
-    if a.sim_runtime:
-        f["sim_runtime"] = a.sim_runtime
-    if a.xcode:
-        f["xcode"] = a.xcode
+    # inputs of their own in an app's and pump's workflow, one JSON object in Combined e2e, which has no room for each
+    names = ("faketandem_ref", "pod_ref", "watch_model", "sim_device", "sim_runtime", "xcode")
+    options = {name: getattr(a, name) for name in names if getattr(a, name)}
+    if not combined:
+        f.update(options)
+    elif options:
+        f["build_options"] = json.dumps(options)
     return f
 
 

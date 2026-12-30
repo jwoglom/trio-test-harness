@@ -39,6 +39,10 @@ on:
         type: choice
         options: ["simulator", "libre3"]
         default: "simulator"
+      nightscout:
+        description: "Run a real Nightscout beside the simulator and connect Trio to it, uploads on"
+        type: boolean
+        default: false
       devices:
         description: "Devices: phone (the iPhone app only), phone+watch (also the app's Watch app on a paired watch simulator), or auto (a small model decides from the app's and submodules' PRs)"
         type: choice
@@ -102,13 +106,11 @@ jobs:
       skip_onboarding: ${{ inputs.skip_onboarding }}
       smoke: ${{ inputs.smoke }}
       cgm: ${{ inputs.cgm }}
+      nightscout: ${{ inputs.nightscout }}
       devices: ${{ inputs.devices }}
-      watch_model: ${{ inputs.watch_model }}
       claude_model: ${{ inputs.claude_model }}
       claude_effort: ${{ inputs.claude_effort }}
       agent_instructions: ${{ inputs.agent_instructions }}
       agent_minutes: ${{ format('{0}', inputs.agent_minutes) }}
       post_comment: ${{ inputs.post_comment }}
-      sim_device: ${{ inputs.sim_device }}
-      sim_runtime: ${{ inputs.sim_runtime }}
-      xcode: ${{ inputs.xcode }}
+      build_options: '{"watch_model": ${{ toJSON(inputs.watch_model) }}, "sim_device": ${{ toJSON(inputs.sim_device) }}, "sim_runtime": ${{ toJSON(inputs.sim_runtime) }}, "xcode": ${{ toJSON(inputs.xcode) }} }'

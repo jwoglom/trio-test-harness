@@ -297,6 +297,9 @@ def cmd_launch(args):
             if not drv.is_installed(bundle):
                 raise HarnessError(f"{bundle} not installed on the simulator; run `th install` first")
             paths = F.preseed_simulator(drv, bundle)
+            from . import nightscout as NS
+            if NS.record() and _app().key == "trio":
+                paths += F.preseed_therapy_settings(drv, bundle)
             log(f"pre-seeded onboarding: {[str(p) for p in paths]}")
         drv.launch(bundle, terminate_first=not args.resume)
         return 0
@@ -448,6 +451,11 @@ def cmd_pod(args):
 def cmd_libre3(args):
     from . import libre3cli
     return libre3cli.run(args, run_of=_run)
+
+
+def cmd_nightscout(args):
+    from . import nightscoutcli
+    return nightscoutcli.run(args, run_of=_run, driver=get_driver, target=_target(args))
 
 
 def _kv_pairs(items: list[str] | None, what: str) -> dict:
@@ -1896,6 +1904,12 @@ def build_parser() -> argparse.ArgumentParser:
     from . import libre3cli as L3C
     L3C.add_parsers(l3.add_subparsers(dest="sub", required=True))
     l3.set_defaults(fn=cmd_libre3)
+
+    ns = sp.add_parser("nightscout", help="the Nightscout a --nightscout run uploads to: start/stop it, connect Trio, read "
+                                          "what it holds and every request it got, make uploads fail (harness/nightscout.py)")
+    from . import nightscoutcli as NSC
+    NSC.add_parsers(ns.add_subparsers(dest="sub", required=True))
+    ns.set_defaults(fn=cmd_nightscout)
 
     fi = sp.add_parser("faceid", help="simulator Face ID: enroll a face (trio-test-e2e does at launch), then answer an "
                                       "app's Face ID prompt (a bolus) with match or nomatch")

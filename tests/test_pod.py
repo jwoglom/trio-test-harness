@@ -511,7 +511,7 @@ class Pipeline(unittest.TestCase):
             text = (REPO_ROOT / ".github" / "workflows" / name).read_text()
             pump = "pod-o5" if "o5" in name else "pod-dash"
             self.assertIn(f"      pump: {pump}\n", text)
-            self.assertIn("      pod_ref: ${{ inputs.pod_ref }}\n", text)
+            self.assertIn('"pod_ref": ${{ toJSON(inputs.pod_ref) }}', text)
 
 
 class AgentNotes(unittest.TestCase):

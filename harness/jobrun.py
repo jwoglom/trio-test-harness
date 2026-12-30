@@ -9,8 +9,9 @@ ci/inputs.py -> trio-test-e2e -> the sandboxed agent -> the highlights review ->
 who wants a whole job without the page.
 
 Inputs: `-f NAME=VALUE`, named as Combined e2e's (.github/workflows/e2e.yml, `INPUTS` here); an undeclared name is
-refused, as GitHub refuses one. Booleans are true/false, `pump_scenario=none` and `watch_model=default` mean blank, and
-an `xcode` version (26.2) means /Applications/Xcode_26.2.app, as in the workflow. The rules are the web UI's own
+refused, as GitHub refuses one. Booleans are true/false and `pump_scenario=none` means blank. `build_options` is the
+workflow's JSON object (harness/buildoptions.py); its keys are also taken as `-f` names. An `xcode` version (26.2) means
+/Applications/Xcode_26.2.app, as in the workflow. The rules are the web UI's own
 (`Manager.validate`, ci/inputs.py). `--target` is simulator unless told otherwise, as in CI.
 
 The job is an ordinary web UI job (runs/.webui/<id>/), so the web UI lists it after a restart and can Continue it, and a
@@ -31,16 +32,17 @@ import sys
 import threading
 from pathlib import Path
 
+from . import buildoptions
 from .util import HarnessError
 
 # Combined e2e's workflow_dispatch inputs (.github/workflows/e2e.yml), in its order; tests/test_job_run.py holds them
 # to the workflow
 INPUTS = ("app", "trio", "submodules", "cherry_pick", "submodule_cherry_pick", "configuration", "skip_onboarding",
-          "smoke", "cgm", "pump", "pump_setup", "pump_scenario", "pump_scenarios", "faketandem_ref", "pod_ref", "devices",
-          "watch_model", "claude_model", "claude_effort",
-          "agent_instructions", "agent_minutes", "post_comment", "sim_device",
-          "sim_runtime", "xcode")
-BOOLEANS = ("skip_onboarding", "smoke", "post_comment")
+          "smoke", "cgm", "pump", "pump_setup", "pump_scenario", "pump_scenarios", "nightscout", "devices",
+          "claude_model", "claude_effort", "agent_instructions", "agent_minutes", "post_comment", "build_options")
+BOOLEANS = ("skip_onboarding", "smoke", "nightscout", "post_comment")
+# What is in build_options was an input each before: the web UI's names, still taken from programs that use them
+OLD_INPUTS = tuple(buildoptions.OPTIONS)
 # Values that mean "none" in the workflow (its shell step drops them), and blank to the web UI
 BLANK_WHEN = {"pump_scenario": "none", "watch_model": "default", "claude_effort": "default"}
 XCODE_VERSION = re.compile(r"\d+(?:\.\d+)*")
@@ -65,7 +67,7 @@ def parse_fields(pairs: list[str] | None) -> dict[str, str]:
         name = name.strip()
         if not sep:
             raise HarnessError(f"job run: -f {pair!r}: use NAME=VALUE")
-        if name not in INPUTS:
+        if name not in INPUTS + OLD_INPUTS:
             raise HarnessError(f"job run: -f {name}: not an input of the e2e job (inputs: {', '.join(INPUTS)})")
         if name in out:
             raise HarnessError(f"job run: -f {name} given twice")
@@ -88,6 +90,16 @@ def form(fields: dict[str, str], target: str = "simulator") -> dict:
     if target not in TARGETS:
         raise HarnessError(f"job run: --target {target}: use {' or '.join(TARGETS)}")
     out: dict = {"target": target}
+    fields = dict(fields)
+    try:
+        options = buildoptions.parse(fields.pop("build_options", ""))
+        buildoptions.check_emulators(options, fields.get("pump", ""), fields.get("cgm", ""))
+    except buildoptions.BuildOptionsError as e:
+        raise HarnessError(f"job run: {e}") from None
+    twice = sorted(set(options) & set(fields))
+    if twice:
+        raise HarnessError(f"job run: {', '.join(twice)} given in build_options and on its own")
+    fields.update(options)
     for name, value in fields.items():
         if name in BOOLEANS:
             out[name] = _boolean(name, value)

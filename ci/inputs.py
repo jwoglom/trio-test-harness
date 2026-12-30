@@ -4,7 +4,8 @@ into trio-test-e2e arguments.
     IN_APP=trio|loop IN_TRIO="<PR or branch of the app's repo>" IN_SUBMODULES="<PR links or NAME@branch ...>" \
         IN_CHERRY_PICK="<PRs, shas, A..B, branches>" python ci/inputs.py ARGS_FILE
 
-Writes one argument per line to ARGS_FILE and prints `pr=` / `pr_owner=` lines for $GITHUB_OUTPUT.
+Writes one argument per line to ARGS_FILE and prints `pr=` / `pr_owner=` lines for $GITHUB_OUTPUT. IN_BUILD_OPTIONS, the
+`build_options` input (harness/buildoptions.py), is checked and goes to $GITHUB_ENV, for the steps after this one.
 IN_TRIO names the app's own repo: nightscout/Trio, or LoopKit/LoopWorkspace with IN_APP=loop (`--app loop`).
 The PR that trio-test-e2e is pointed at (and that a comment would go to) is that repo's PR if one was
 given, else the first submodule PR (else the first cherry-picked PR, for the comment only); a branch next to a submodule PR becomes --trio-branch. Each cherry-pick item
@@ -15,6 +16,10 @@ from __future__ import annotations
 import os
 import re
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from harness import buildoptions  # noqa: E402
 
 PR_URL = re.compile(r"^https://github\.com/([\w.-]+)/([\w.-]+)/pull/(\d+)/?$")
 PR_SHORT = re.compile(r"^([\w.-]+)/([\w.-]+)#(\d+)$")
@@ -117,11 +122,16 @@ def main() -> int:
         args, primary = plan(os.environ.get("IN_TRIO", ""), os.environ.get("IN_SUBMODULES", ""),
                              os.environ.get("IN_CHERRY_PICK", ""), os.environ.get("IN_SUBMODULE_CHERRY_PICK", ""),
                              os.environ.get("IN_APP", "") or "trio")
-    except InputError as e:
+        options = buildoptions.parse(os.environ.get("IN_BUILD_OPTIONS"), buildoptions.XCODES)
+        buildoptions.check_emulators(options, os.environ.get("IN_PUMP", ""), os.environ.get("IN_CGM", ""))
+    except (InputError, buildoptions.BuildOptionsError) as e:
         print(f"::error::{e}")
         return 1
     with open(sys.argv[1], "w") as f:
         f.write("\n".join(args) + ("\n" if args else ""))
+    if os.environ.get("GITHUB_ENV"):
+        with open(os.environ["GITHUB_ENV"], "a") as f:
+            f.writelines(f"{k}={v}\n" for k, v in buildoptions.job_env(options).items())
     print(f"pr={primary or ''}")
     print(f"pr_owner={pr_owner(primary) if primary else ''}")
     return 0

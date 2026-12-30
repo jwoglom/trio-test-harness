@@ -51,6 +51,10 @@ on:
       faketandem_ref:
         description: "faketandem branch, tag or commit to build (blank: main)"
         type: string
+      nightscout:
+        description: "Run a real Nightscout beside the simulator and connect Trio to it, uploads on"
+        type: boolean
+        default: false
       devices:
         description: "Devices: phone (the iPhone app only), phone+watch (also the app's Watch app on a paired watch simulator), or auto (a small model decides from the app's and submodules' PRs)"
         type: choice
@@ -116,14 +120,11 @@ jobs:
       pump_setup: ${{ inputs.pump_setup }}
       pump_scenario: ${{ inputs.pump_scenario }}
       pump_scenarios: ${{ inputs.pump_scenarios }}
-      faketandem_ref: ${{ inputs.faketandem_ref }}
+      nightscout: ${{ inputs.nightscout }}
       devices: ${{ inputs.devices }}
-      watch_model: ${{ inputs.watch_model }}
       claude_model: ${{ inputs.claude_model }}
       claude_effort: ${{ inputs.claude_effort }}
       agent_instructions: ${{ inputs.agent_instructions }}
       agent_minutes: ${{ format('{0}', inputs.agent_minutes) }}
       post_comment: ${{ inputs.post_comment }}
-      sim_device: ${{ inputs.sim_device }}
-      sim_runtime: ${{ inputs.sim_runtime }}
-      xcode: ${{ inputs.xcode }}
+      build_options: '{"faketandem_ref": ${{ toJSON(inputs.faketandem_ref) }}, "watch_model": ${{ toJSON(inputs.watch_model) }}, "sim_device": ${{ toJSON(inputs.sim_device) }}, "sim_runtime": ${{ toJSON(inputs.sim_runtime) }}, "xcode": ${{ toJSON(inputs.xcode) }} }'
