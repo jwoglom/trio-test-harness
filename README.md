@@ -257,7 +257,7 @@ and `pod_ref` (`trio-test-ci --pump pod-dash|pod-o5 [--pod-ref REF]`); Loop's de
 "Pump (simulator)".
 Only emulated values are used: the pod's id, lot number and keys are the emulator's. Not covered: a pod on the phone
 (over real Bluetooth pod needs a Linux radio, such as a Raspberry Pi), an Omnipod Classic (nothing simulates a
-RileyLink), and g7sim beside the pod (one provider per socket; g7sim's `impossible-mux` joins several, by hand with
+RileyLink), and a sensor beside the pod (one provider per socket; g7sim's `impossible-mux` joins several, by hand with
 `TH_POD_SOCKET`). The pod emulates a pod's protocol, not its pump: nothing here says how a real pod delivers insulin.
 
 ## FreeStyle Libre 3 on libre3sim (`--cgm libre3`)
@@ -288,6 +288,37 @@ RE --count]`. The CI agent reaches it through the sim daemon (`ci/agent-libre3.m
 launch --preseed-onboarding` (always `th launch`: from its icon the app cannot reach the sensor), `th flow add-libre3`.
 In the web UI: "CGM (simulator)". The sensor, its keys and its glucose are made up. libre3sim answers for the sensor's NFC
 tag, so nothing here tests NFC, real Bluetooth, or a real sensor's accuracy.
+
+## Dexcom G7 on g7sim (`--cgm g7`)
+
+To test G7SensorKit's own pairing (without the Dexcom app), or what Trio does with a sensor that reports every 5 minutes,
+Trio's CGM can be a Dexcom G7 emulated by [g7sim](https://github.com/LoopKit/g7sim). It works as the Libre 3 does
+(`harness/cgmsim.py` has what they share), and one of the two runs at a time.
+
+```
+./trio-test-e2e --mode simulator --branch dev --cgm g7            # the smoke stage pairs the sensor through the app's screens
+./trio-test-ci 1925 --cgm g7                                      # Trio e2e (simulator), with its cgm input
+```
+
+| | |
+|---|---|
+| Where | as the Libre 3: Trio on the simulator, with the Pump Simulator or `--pump faketandem`, not with a pod |
+| The app | needs a G7SensorKit that pairs over ImpossiBLE in the Simulator (`G7PairingService.swift`); nightscout/Trio's `dev` and `feat/tandem` pin one (jwoglom/Trio's `feat/tandem` an older one, without). Others only act out the pairing. A run checks the checkout before it builds (`TH_G7_ASSUME_SUPPORTED=1` skips the check) |
+| g7sim | built with Go from `TH_G7CGM_REPO` at `TH_G7CGM_REF`, a pinned commit, or `TH_G7CGM_DIR` / `TH_G7CGM_BIN`. One runs per checkout in the background (`runs/.tmp/g7.json`), on a socket of the checkout's own (`TH_G7CGM_SOCKET`) and a free loopback port. `TH_G7SIM_REPO` / `TH_G7SIM_REF` are a pod's: where its ImpossiBLE comes from |
+| ImpossiBLE | `build/impossible-g7sim/`, built as a pod's is, plus `harness/patches/impossible-socket.patch` (libre3sim's), which lets the launch name the socket |
+| The sensor | starts inserted 3 hours ago, so it has readings at once. Every 5 minutes it makes one and advertises, and the app connects for some seconds, collects it and is disconnected: "disconnected" between readings is normal. It keeps 24 hours of readings, from which the app backfills |
+| Its code | the Simulator has no camera, so "Scan Applicator" always answers with one code and serial number, which the first sensor has. Once the app has paired it, `new` gives a sensor with others, and its code is typed ("Enter Code by Hand") |
+
+The smoke stage counts the sensor as paired when g7sim says that the app has authenticated and collected a reading.
+`th g7` controls it. As for the Libre 3: `start [--age 3h --days 10|15 --warmup 27m --model g7|oneplus|stelo --keep]`,
+`stop [--save]`, `new` (the same options), `status`, `glucose 180 [--mode fixed|sine|walk]`, `out-of-range MINUTES` (0:
+back now), `terminate [--reason failed|expired|ended]`, `log`. Its own: `readings [--last N]` (each reading's time and
+value, and whether the app got it live, by backfill or not at all), `state NAME` (what the next readings report instead of
+a glucose: `warmup`, `noise`, `issue`, `session-expired`, ...; `ok` goes back), `forget` (the sensor drops the app's key and
+bond) and `bond` (either side loses its half, or how the phone answers a pairing request). The CI agent has them in
+`ci/agent-g7.md`. `stop --save` writes status, log and readings into the run's `g7/`. By hand: `th g7 start`, `th --target
+sim launch --preseed-onboarding`, `th flow add-g7`. The sensor, its keys and its glucose are made up; nothing here tests
+real Bluetooth, the applicator's scan, or the Dexcom app beside Trio.
 
 ## Nightscout beside the simulator (`--nightscout`)
 
@@ -496,9 +527,9 @@ th permissions status [--json]             # what iOS answered: notifications, e
 
 ## CLI overview (`./trio-test-harness --help`; `th` = short alias in `bin/`)
 `doctor` · `build` · `install` · `launch` · `sim {list,runtimes,install-runtime,boot,shutdown,erase,container,defaults,openurl}` ·
-`device {list,vnc-check,serve-ipa,wake,ssh,diag,vnc-restart,kill,apps}` · `faketandem {start,stop,seed,status,pairing,history,scenario,api,fault,clock,set,suspend,resume,alert,alarm,malfunction,reminder,cgmalert,cartridge,bolus,tempbasal,log,transport}` · `pod {start,stop,new,status,log,api,command,reservoir,age,alerts,fault,crash,ignore,hangup,fail-connects,library,o5data}` · `libre3 {start,stop,new,status,glucose,disconnect,out-of-range,terminate,log}` · `nightscout {start,stop,status,entries,treatments,devicestatus,profile,requests,fail,connect,open,log}` · `faceid {enroll,match,nomatch}` · `job run` · `daemon {start,stop,status,restart}` · `wda {build,start,stop,status}` · `watch {pair,status,agent}` · `shot` · `tap` · `swipe` · `drag` · `scroll` · `type` · `key [--count N]` · `home` · `crown` · `tap-text` · `find` ·
+`device {list,vnc-check,serve-ipa,wake,ssh,diag,vnc-restart,kill,apps}` · `faketandem {start,stop,seed,status,pairing,history,scenario,api,fault,clock,set,suspend,resume,alert,alarm,malfunction,reminder,cgmalert,cartridge,bolus,tempbasal,log,transport}` · `pod {start,stop,new,status,log,api,command,reservoir,age,alerts,fault,crash,ignore,hangup,fail-connects,library,o5data}` · `libre3 {start,stop,new,status,glucose,disconnect,out-of-range,terminate,log}` · `g7 {start,stop,new,status,readings,glucose,out-of-range,state,terminate,forget,bond,log}` · `nightscout {start,stop,status,entries,treatments,devicestatus,profile,requests,fail,connect,open,log}` · `faceid {enroll,match,nomatch}` · `job run` · `daemon {start,stop,status,restart}` · `wda {build,start,stop,status}` · `watch {pair,status,agent}` · `shot` · `tap` · `swipe` · `drag` · `scroll` · `type` · `key [--count N]` · `home` · `crown` · `tap-text` · `find` ·
 `tree` · `wait-text` · `ocr` · `logs [trio|tandem|watch|all] [--count]` · `db {stores,tables,schema,query,exec}` · `oslog` · `crashes` · `files {ls,cat}` · `perf` · `run {new,current,use,note,finish,list,steps}` · `report {html,pr,markdown}` ·
-`flow {onboarding-walk,add-cgm-sim,add-pump-sim,add-pod,add-libre3,back-home,dismiss,at-home,tandem-feature-flags,tandem-feature-flag}` · `test {smoke,version-check}` ·
+`flow {onboarding-walk,add-cgm-sim,add-pump-sim,add-pod,add-libre3,add-g7,back-home,dismiss,at-home,tandem-feature-flags,tandem-feature-flag}` · `test {smoke,version-check}` ·
 `versionmock {set,check,log,show,reset,clear,build}` · `permissions {grant,status,clear,build}`
 
 `--target`, `--app` and `--git-protocol` work before or after the subcommand (`th faketandem status --target sim`).
@@ -522,8 +553,8 @@ valid modes, routes and fault kinds to its bare errors. `th pod` is the same for
 CLI against a stub HTTP faketandem and stub drivers (`tests/support.py`): the `wait --until` loop, field extraction,
 history filters, path normalisation, the wrappers' requests, and `--target` in both positions. `tests/test_pod.py` does
 the same for the pod emulator: `th pod` against a stub pod, the supervisor around a stand-in pod binary, the Omnipod 5
-registration data's stay in the checkout, and the pairing flow over a scripted screen. `tests/test_libre3.py` is the
-same for the Libre 3 emulator.
+registration data's stay in the checkout, and the pairing flow over a scripted screen. `tests/test_libre3.py` and
+`tests/test_g7.py` are the same for the Libre 3 and Dexcom G7 emulators.
 `tests/test_nightscout.py` runs
 the real supervisor, TLS proxy and certificate around stand-in `node` and `mongod` programs (it needs `openssl`).
 
@@ -614,8 +645,8 @@ All eight call one job, `.github/workflows/e2e.yml`, with the app and the pump f
 eight files; change an input there and run it
 (`tests/test_workflows.py` fails when the files and the script disagree). The TandemKit workflows add `pump_setup`,
 `pump_scenario`, `pump_scenarios` and `faketandem_ref` and always build Debug; the DASH and O5 ones add `pump_setup`
-and `pod_ref`; the simulator ones have neither. Trio's simulator and TandemKit ones have `cgm` (`simulator` or `libre3`,
-see "FreeStyle Libre 3 on libre3sim"). Trio's all have `nightscout`. The app's own PR or branch is the input `trio` in Trio's workflows and
+and `pod_ref`; the simulator ones have neither. Trio's simulator and TandemKit ones have `cgm` (`simulator`, `libre3` or `g7`,
+see "FreeStyle Libre 3 on libre3sim" and "Dexcom G7 on g7sim"). Trio's all have `nightscout`. The app's own PR or branch is the input `trio` in Trio's workflows and
 `loop` in Loop's. Left blank it is the branch for the pump (`REF_DEFAULTS` in `ci/workflows.py`):
 
 | blank means | simulator | TandemKit | DASH, O5 |
@@ -643,7 +674,7 @@ gh workflow run e2e.yml -R jwoglom/trio-test-harness -f trio=dev -f pump=pod-o5 
 | `sim_device`, `sim_runtime` | `iPhone 17`, the newest installed |
 | `watch_model` | `TH_WATCH_SIM_DEVICE`, 46mm |
 | `faketandem_ref`, `pod_ref` | the emulator's `main`; an error in a run without that pump |
-| `libre3sim_ref` | the pinned commit; an error without `cgm=libre3`. Only here: the app's workflows have no field for it |
+| `libre3sim_ref`, `g7sim_ref` | the pinned commit; an error without `cgm=libre3`, `cgm=g7`. Only here: the app's workflows have no field for them |
 
 An unknown key or a bad value fails the job's first step (`harness/buildoptions.py`; a new setting of this kind is a new
 key there). The eight keep a field for each of theirs and pack them into `build_options` for the job. A blank
@@ -661,7 +692,7 @@ Moving a caller from Combined e2e to an app's and pump's own workflow:
 | `-f pump_setup=…` | the TandemKit, DASH and O5 workflows only |
 | `-f pump_scenario=… -f pump_scenarios=…` | the TandemKit workflows only |
 | `-f build_options='{"xcode": …}'` | a field each: `-f xcode=… -f sim_device=… -f sim_runtime=… -f watch_model=…`, `-f faketandem_ref=…` in the TandemKit workflows, `-f pod_ref=…` in the DASH and O5 ones |
-| `-f cgm=libre3` | Trio's simulator and TandemKit workflows only |
+| `-f cgm=libre3\|g7` | Trio's simulator and TandemKit workflows only |
 | `-f nightscout=true` | Trio's workflows only |
 | `-f configuration=…` with faketandem | not an input of the TandemKit workflows, which build Debug |
 | `gh run list -w e2e.yml`, `…/actions/workflows/e2e.yml/dispatches` | the workflow's own file |

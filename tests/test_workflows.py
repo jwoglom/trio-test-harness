@@ -210,10 +210,15 @@ class SharedJob(unittest.TestCase):
                          ("simulator", "preseed", "Debug"))
 
     def test_the_cgm_reaches_the_run(self):
+        from harness import pipeline
         self.assertIn("IN_CGM: ${{ inputs.cgm || 'simulator' }}", JOB)
         self.assertIn('args+=(--cgm "$IN_CGM")', JOB)
-        self.assertIn("libre3 stop --save --run", JOB)
-        self.assertRegex(JOB, r"name: Set up Go\n        if: .*inputs\.cgm == 'libre3'")
+        self.assertIn('"$IN_CGM" stop --save --run', JOB)
+        for cgm in pipeline.CGMS[1:]:
+            self.assertRegex(JOB, rf"name: Set up Go\n        if: .*inputs\.cgm == '{cgm}'")
+            self.assertRegex(JOB, rf"name: Stop the emulated CGM\n        if: .*inputs\.cgm == '{cgm}'")
+        for pump in ("simulator", "faketandem"):
+            self.assertEqual(options(inputs_of(text_of("trio", pump))["cgm"]), pipeline.CGMS)
         self.assertIn("      cgm: ${{ inputs.cgm }}\n", text_of("trio", "simulator"))
 
     def test_a_callers_packed_options_are_ones_the_job_takes(self):
@@ -334,13 +339,15 @@ class TrioTestCi(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.ci.workflow_fields(args(combined=True, pod_ref="x"))
 
-    def test_the_libre3_goes_where_it_runs(self):
+    def test_the_emulated_cgms_go_where_they_run(self):
         for kw in ({}, dict(pump="faketandem"), dict(combined=True)):
-            self.assertEqual(self.ci.workflow_fields(args(cgm="libre3", **kw))["cgm"], "libre3", kw)
+            for cgm in ("libre3", "g7"):
+                self.assertEqual(self.ci.workflow_fields(args(cgm=cgm, **kw))["cgm"], cgm, kw)
         self.assertEqual(self.ci.workflow_fields(args(cgm="simulator", app="loop")), {})
         for kw in (dict(app="loop"), dict(pump="pod-dash"), dict(combined=True, pump="pod-o5")):
-            with self.assertRaises(SystemExit, msg=kw):
-                self.ci.workflow_fields(args(cgm="libre3", **kw))
+            for cgm in ("libre3", "g7"):
+                with self.assertRaises(SystemExit, msg=kw):
+                    self.ci.workflow_fields(args(cgm=cgm, **kw))
 
     def test_an_option_of_another_pump_is_refused_here(self):
         for kw in (dict(pump_setup="walk"), dict(pump_scenario="recent-doses"), dict(faketandem_ref="x"), dict(pod_ref="x"),

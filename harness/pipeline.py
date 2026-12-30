@@ -31,7 +31,7 @@ from .config import CONFIG, REPO_ROOT
 from .util import HarnessError, log
 
 PUMPS = ["simulator", "faketandem", "pod-dash", "pod-o5"]
-CGMS = ["simulator", "libre3"]
+CGMS = ["simulator", "libre3", "g7"]
 MODES = {"simulator": "sim", "sim": "sim",
          "rooted-vnc": "rooted-vnc", "vnc": "rooted-vnc", "device": "rooted-vnc",
          "iphone-usb": "iphone-usb", "mirror": "iphone-usb"}
@@ -233,12 +233,13 @@ def stage_launch(args, bi, run):
         if args.onboarding == "preseed":
             F.preseed_simulator(drv, bi.bundle_id)
         perms = arm_permissions(args, drv, bi)
-        from . import libre3 as L
+        from . import cgmsim
         from . import pod as P
-        if not uses_libre3(args) and L.record():
-            # as for a pod below: its record makes every launch inject ImpossiBLE. Before a pod, which needs it gone
-            L.stop()
-            log("stopped the libre3sim an earlier run left: this run's CGM is not a Libre 3")
+        for M in map(cgmsim.module, cgmsim.KINDS):
+            if M.KIND != getattr(args, "cgm", None) and M.record():
+                # as for a pod below: its record makes every launch inject ImpossiBLE. Before a pod, which needs it gone
+                M.stop()
+                log(f"stopped the {M.SIM} an earlier run left: this run's CGM is not a {M.NAME}")
         if args.pump == "faketandem":
             stage_faketandem(args, drv, bi, run)
         elif P.mode_of(args.pump):
@@ -247,8 +248,8 @@ def stage_launch(args, bi, run):
             # its record makes every launch inject ImpossiBLE, which would replace this run's CoreBluetooth too
             P.stop()
             log("stopped the pod an earlier run left: this run's pump is not a pod")
-        if uses_libre3(args):
-            stage_libre3(args, run)
+        if emulated_cgm(args):
+            stage_cgm(args, run)
         stage_nightscout(args, drv, run)
         if args.nightscout and args.onboarding == "preseed":
             F.preseed_therapy_settings(drv, bi.bundle_id)       # its profile is not uploaded without them
@@ -431,33 +432,35 @@ def stage_pod(args, bi, run) -> dict:
     return state
 
 
-def uses_libre3(args) -> bool:
-    return getattr(args, "cgm", None) == "libre3"      # a round saved before --cgm has none
+def emulated_cgm(args):
+    """The module of the run's emulated sensor (harness/libre3.py, harness/g7.py), None with the app's simulated CGM."""
+    from . import cgmsim
+    return cgmsim.module(getattr(args, "cgm", None))      # a round saved before --cgm has none
 
 
-def stage_libre3(args, run) -> dict:
-    """The simulated FreeStyle Libre 3, before the app launches: the launch connects the app to it (harness/libre3.py).
-    The smoke stage pairs it."""
-    from . import libre3 as L
-    log("== stage: libre3 (a simulated FreeStyle Libre 3)")
-    state = L.start(reuse=getattr(args, "libre3_prepared", None) or L.record())
-    lines = L.summary()
-    run.update_meta(cgm={"kind": "libre3", "paired": False,
-                         "libre3sim": {k: state.get(k) for k in ("sha", "ref", "source")}, "at_start": lines})
-    run.log_step("libre3", f"libre3sim {state.get('sha') or ''} started: " + "; ".join(lines))
+def stage_cgm(args, run) -> dict:
+    """The emulated sensor, before the app launches: the launch connects the app to it (harness/cgmsim.py). The smoke
+    stage pairs it."""
+    M = emulated_cgm(args)
+    log(f"== stage: {M.KIND} (a simulated {M.NAME})")
+    state = M.start(reuse=getattr(args, "cgm_prepared", None) or M.record())
+    lines = M.summary()
+    run.update_meta(cgm={"kind": M.KIND, "paired": False,
+                         M.SIM: {k: state.get(k) for k in ("sha", "ref", "source")}, "at_start": lines})
+    run.log_step(M.KIND, f"{M.SIM} {state.get('sha') or ''} started: " + "; ".join(lines))
     return state
 
 
-def pair_libre3(drv, run) -> None:
-    from . import libre3 as L
-    lines = L.summary(_app().flows.add_libre3(drv, run))
+def pair_cgm(args, drv, run) -> None:
+    M = emulated_cgm(args)
+    lines = M.summary(getattr(_app().flows, f"add_{M.KIND}")(drv, run))
     run.update_meta(cgm={**(run.meta.get("cgm") or {}), "paired": True, "after_setup": lines})
-    run.log_step("libre3-paired", f"{L.NAME} paired and connected: " + "; ".join(lines))
+    run.log_step(f"{M.KIND}-paired", f"{M.NAME} paired and connected: " + "; ".join(lines))
 
 
 def cgm_name(args) -> str:
-    from . import libre3 as L
-    return f"{L.NAME} (libre3sim)" if uses_libre3(args) else _app().flows.CGM_SIMULATOR
+    M = emulated_cgm(args)
+    return f"{M.NAME} ({M.SIM})" if M else _app().flows.CGM_SIMULATOR
 
 
 def stage_nightscout(args, drv, run) -> None:
@@ -502,7 +505,8 @@ def pairs_pod(args) -> bool:
 def smoke_devices(args) -> list[str]:
     """What the smoke stage sets up: the app's simulated CGM and/or pump (Trio: Glucose Simulator, Loop: CGM Simulator;
     both: Pump Simulator). With the faketandem pump or a pod, the CGM only: the Tandem pump is pre-paired or left to be
-    set up, and the pod is paired after the CGM (`pairs_pod`) or left too. With --cgm libre3 the CGM is that sensor."""
+    set up, and the pod is paired after the CGM (`pairs_pod`) or left too. With --cgm libre3 or g7 the CGM is that
+    sensor."""
     if args.no_smoke:
         return []
     F = _app().flows
@@ -549,8 +553,8 @@ def stage_smoke(args, drv, run, bi=None, problems: list[dict] | None = None):
     log(f"== stage: smoke ({' + '.join(want + (['the pod'] if pairs_pod(args) else []) + (['Nightscout'] if connects_nightscout(args) else []))})")
     F.settle(drv, run)
     if F.devices_configured(drv):
-        if uses_libre3(args):
-            raise HarnessError("the app still has the devices of an earlier install, and this run's Libre 3 is a new "
+        if M := emulated_cgm(args):
+            raise HarnessError(f"the app still has the devices of an earlier install, and this run's {M.NAME} is a new "
                                "sensor it does not know: run with --reinstall")
         run.log_step("devices-present", "CGM and pump already configured from a previous install (app data kept); skipping setup")
         F.step(run, drv, "home-with-devices", "Home with devices already configured")
@@ -560,8 +564,8 @@ def stage_smoke(args, drv, run, bi=None, problems: list[dict] | None = None):
         return
 
     def add_cgm():
-        if uses_libre3(args):
-            return pair_libre3(drv, run)
+        if emulated_cgm(args):
+            return pair_cgm(args, drv, run)
         F.add_cgm_simulator(drv, run)
         time.sleep(1.5)
         if args.target == "sim" and bi and F.give_cgm_glucose(drv, bi.bundle_id):
@@ -576,11 +580,14 @@ def stage_smoke(args, drv, run, bi=None, problems: list[dict] | None = None):
         try:
             if F.offers(drv, shortcut):
                 add()
-            elif add is add_cgm and uses_libre3(args):
+            elif add is add_cgm and emulated_cgm(args):
                 raise HarnessError("the app already has a CGM from an earlier install; run with --reinstall")
         except Exception as e:  # noqa: BLE001
             setup_problem(run, drv, problems, f"adding the {name}", e)
             try:
+                if add is add_cgm and getattr(args, "cgm", None) == "g7" and bi:
+                    drv.launch(bi.bundle_id)        # G7SensorKit's setup stays in front, over the way to the pump
+                    time.sleep(5)
                 F.back_to_home(drv)
             except Exception as back:  # noqa: BLE001
                 log(f"could not get back to the home screen: {back}")
@@ -674,6 +681,8 @@ def hand_off_to_agent(run, pr_url: str | None, mode: str, *, watch: bool = False
     if not claude:
         raise HarnessError("claude CLI not found on PATH")
     app = _app()
+    from . import cgmsim
+    M = cgmsim.module(cgm)
     prompt = (f"Use the trio-test-e2e skill. A {app.name} run has already been prepared by `trio-test-e2e` (--app {app.key}; "
               f"TH_APP={app.key} is set, so every ./trio-test-harness command acts on {app.name}): run dir {run.path} "
               f"(mode {mode}{', PR ' + pr_url if pr_url else ''}). The app is installed, launched, on the home screen with "
@@ -690,10 +699,9 @@ def hand_off_to_agent(run, pr_url: str | None, mode: str, *, watch: bool = False
                  "`./trio-test-harness pod status` says what it holds; pr.md says whether trio-test-e2e paired it or "
                  "left it for you to pair in the app. Always start the app with `./trio-test-harness launch`: a tap "
                  "on its icon starts it without ImpossiBLE, and it then mocks the pod." if pump.startswith("pod-") else "")
-              + (" The CGM is a FreeStyle Libre 3 emulated by libre3sim (trio-fake-devices skill, libre3 section): "
-                 "`./trio-test-harness libre3 status` says what it reports. Always start the app with "
-                 "`./trio-test-harness launch`: started from its icon it cannot reach the sensor."
-                 if cgm == "libre3" else "")
+              + (f" The CGM is a {M.NAME} emulated by {M.SIM} (trio-fake-devices skill, {M.KIND} section): "
+                 f"`./trio-test-harness {M.KIND} status` says what it reports. Always start the app with "
+                 "`./trio-test-harness launch`: started from its icon it cannot reach the sensor." if M else "")
               + (" A Nightscout runs beside the simulator and Trio uploads to it (trio-fake-devices skill, Nightscout "
                  "section): `./trio-test-harness nightscout status` says what it holds." if nightscout else ""))
     from . import rounds as R
@@ -727,15 +735,14 @@ def run_stages(args):
                                                           if pairs_pod(args) else "to be paired in the app")
         # the pod and ImpossiBLE's library are built now: neither waits for the app's build to say it cannot be
         args.pod_prepared = P.prepare(args.pod_ref)
-    if uses_libre3(args):
+    if M := emulated_cgm(args):
         # both before the build, as for a pod
-        from . import libre3 as L
-        L.check_source(src, _app().name)
-        info["cgm_device"] = f"the {L.NAME} on libre3sim"
-        info["cgm"] = f"{L.NAME} on libre3sim, a simulated sensor sending a reading a minute, " + (
+        M.check_source(src, _app().name)
+        info["cgm_device"] = f"the {M.NAME} on {M.SIM}"
+        info["cgm"] = f"{M.NAME} on {M.SIM}, a simulated sensor {M.CADENCE}, " + (
             "paired through the app's own screens by trio-test-e2e" if cgm_name(args) in smoke_devices(args)
             else "to be paired in the app")
-        args.libre3_prepared = L.prepare()
+        args.cgm_prepared = M.prepare()
     if args.pump == "faketandem":
         info["pump_device"] = "the Tandem pump on faketandem"
         info["pump"] = (f"Tandem on faketandem, {'pre-paired' if args.pump_setup == 'preseed' else 'to be set up in the app'}"
@@ -758,8 +765,8 @@ def run_stages(args):
         name = f"{app.key}-{name}"
     if args.pump != "simulator":
         name += f"-{args.pump}"
-    if uses_libre3(args):
-        name += "-libre3"
+    if emulated_cgm(args):
+        name += f"-{args.cgm}"
     if args.nightscout:
         name += "-nightscout"
     run = Run.new(f"{name}-{args.target}", {"target": args.target, "mode": args.mode, "app": app.key, "watch": args.watch,
@@ -864,9 +871,10 @@ def main(argv=None) -> int:
     p.add_argument("--watch-crown", choices=["left", "right"], help="the side the Digital Crown is on")
     p.add_argument("--watch-text-size", metavar="SIZE", help="watch text size (`th watch settings --help`)")
     p.add_argument("--cgm", choices=CGMS, default="simulator",
-                   help="the CGM the run sets up: simulator (default, the app's built-in one), or libre3: a FreeStyle "
-                        "Libre 3 emulated by LoopKit/libre3sim, which Trio's LibreLoop pairs and reads through ImpossiBLE, "
-                        "injected at launch (Trio, simulator, not with a pod; harness/libre3.py)")
+                   help="the CGM the run sets up: simulator (default, the app's built-in one), libre3 (a FreeStyle Libre 3 "
+                        "emulated by LoopKit/libre3sim, harness/libre3.py) or g7 (a Dexcom G7 emulated by LoopKit/g7sim, "
+                        "harness/g7.py). Trio pairs and reads either with its own driver, through ImpossiBLE injected at "
+                        "launch (Trio, simulator, not with a pod)")
     p.add_argument("--pump", choices=PUMPS, default="simulator",
                    help="simulator (default): the app's Pump Simulator. faketandem: a Tandem Mobi emulated by faketandem, "
                         "with TandemKit built on its virtual pump (simulator, Debug; harness/faketandem.py). pod-dash, "
@@ -927,15 +935,14 @@ def main(argv=None) -> int:
     if POD.mode_of(args.pump) and args.target != "sim":
         raise HarnessError(f"--pump {args.pump} needs --mode simulator: the pod is served to the app through "
                            "ImpossiBLE, which replaces CoreBluetooth in the iOS Simulator only")
-    if args.cgm == "libre3":
+    if M := emulated_cgm(args):
         if args.target != "sim":
-            raise HarnessError("--cgm libre3 needs --mode simulator: the sensor is served to the app through ImpossiBLE, "
+            raise HarnessError(f"--cgm {args.cgm} needs --mode simulator: the sensor is served to the app through ImpossiBLE, "
                                "which replaces CoreBluetooth in the iOS Simulator only")
         if app.key != "trio":
-            raise HarnessError("--cgm libre3 is for Trio: the harness does not drive LibreLoop's setup in Loop, whose "
-                               "default branch has no LibreLoop")
+            raise HarnessError(f"--cgm {args.cgm} is for Trio: {M.NOT_LOOP}")
         if POD.mode_of(args.pump):
-            raise HarnessError(f"--cgm libre3 cannot be combined with --pump {args.pump}: both are served through "
+            raise HarnessError(f"--cgm {args.cgm} cannot be combined with --pump {args.pump}: both are served through "
                                "ImpossiBLE, which connects an app to one provider. Use --pump simulator or faketandem")
     if args.pump != "faketandem" and args.pump_scenario:
         raise HarnessError("--pump-scenario is for --pump faketandem (the pod emulator replays no pump history)")

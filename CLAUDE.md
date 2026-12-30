@@ -34,8 +34,9 @@ Conventions:
 - Emulated pumps on the simulator: `--pump faketandem` (a Tandem Mobi, `harness/faketandem.py`, `th faketandem`) and
   `--pump pod-dash|pod-o5` (an Omnipod, `harness/pod.py`, `th pod`). With either, start the app only with `th launch`:
   the launch hands the app the emulator (for a pod, ImpossiBLE injected), and an app started from its icon has none
-  (OmnipodKit then mocks the pod, and nothing reaches the emulator). The same goes for the emulated CGM, `--cgm libre3`
-  (a FreeStyle Libre 3, Trio only, `harness/libre3.py`, `th libre3`).
+  (OmnipodKit then mocks the pod, and nothing reaches the emulator). The same goes for the emulated CGMs, Trio
+  only: `--cgm libre3` (a FreeStyle Libre 3, `harness/libre3.py`, `th libre3`) and `--cgm g7` (a Dexcom G7, `harness/g7.py`,
+  `th g7`), which share `harness/cgmsim.py`. A checkout has one of them, or one pod, at a time.
 - `--nightscout` (Trio, simulator) runs a real Nightscout beside the simulator (`harness/nightscout.py`, `th nightscout`),
   behind the harness's TLS proxy (`harness/nsproxy.py`: the request log, failures on demand). Its API secret and the
   certificate's key stay in `runs/.tmp/nightscout`: never print them or copy them into a run.

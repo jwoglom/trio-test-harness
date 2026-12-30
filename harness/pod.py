@@ -158,12 +158,15 @@ def impossible_dylib() -> Path:
     return build_impossible(g7, "g7sim", CONFIG.build_dir / "impossible")
 
 
-def build_impossible(tree: Path, name: str, out_dir: Path) -> Path:
-    """The library as the emulator in `tree` (g7sim, or libre3sim: harness/libre3.py) builds it: the ImpossiBLE commit
-    its simulator/build-impossible.sh pins, with its simulator/impossible-patches. `out_dir` holds that one library."""
+def build_impossible(tree: Path, name: str, out_dir: Path, socket_patch: Path | None = None) -> Path:
+    """The library as the emulator in `tree` (g7sim, or libre3sim: harness/cgmsim.py) builds it: the ImpossiBLE commit
+    its simulator/build-impossible.sh pins, with its simulator/impossible-patches. `out_dir` holds that one library.
+    `socket_patch` (harness/g7.py) lets a launch name the socket; it goes on top of patches that do not do so already."""
     script = tree / "simulator" / "build-impossible.sh"
     repo, commit = impossible_pin(script.read_text() if script.is_file() else "")
     patches = sorted((tree / "simulator" / "impossible-patches").glob("*.patch"))
+    if socket_patch and not any(b"IMPOSSIBLE_SOCKET" in p.read_bytes() for p in patches):
+        patches.append(socket_patch)
     digest = hashlib.sha256((repo + commit).encode() + b"".join(p.read_bytes() for p in patches)).hexdigest()[:12]
     out = out_dir / f"libImpossiBLE-{digest}.dylib"
     if out.exists():
@@ -425,10 +428,8 @@ def start(*, mode: str = "dash", fresh: bool = True, ref: str | None = None, lib
     dylib = None
     if library:
         dylib = Path(reuse["dylib"]) if reuse.get("dylib") and Path(reuse["dylib"]).exists() else impossible_dylib()
-    from . import libre3
-    if libre3.record():
-        raise HarnessError("libre3sim is set up in this checkout, and an app can reach one ImpossiBLE provider only: "
-                           "`th libre3 stop` first")
+    from . import cgmsim
+    cgmsim.refuse_other_provider("pod")
     stop()     # only now: a start that cannot go ahead leaves the running pod alone
     sock = socket_path()
     if _socket_served(sock):

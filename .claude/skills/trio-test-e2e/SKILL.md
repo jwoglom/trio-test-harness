@@ -26,6 +26,7 @@ they say where it is in the app and what it does.
    ./trio-test-e2e --mode simulator --pr <OmnipodKit or Trio PR> --pump pod-dash [--pump-setup walk]   # or pod-o5:
                                                             # OmnipodKit against an emulated pod (trio-fake-devices skill)
    ./trio-test-e2e --mode simulator --pr <Trio PR> --cgm libre3   # an emulated FreeStyle Libre 3 as the CGM (same skill)
+   ./trio-test-e2e --mode simulator --pr <Trio PR> --cgm g7       # an emulated Dexcom G7 (same skill)
    ./trio-test-e2e --mode simulator --pr <Trio PR> --nightscout   # Trio uploading to a real Nightscout beside the
                                                             # simulator (trio-fake-devices skill, "Nightscout")
    ```

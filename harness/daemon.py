@@ -23,6 +23,7 @@ from pathlib import Path
 
 from .appdebug import REMOTE as DEBUG_CALLS
 from .faketandem import REMOTE as FAKETANDEM_CALLS
+from .g7 import REMOTE as G7_CALLS
 from .libre3 import REMOTE as LIBRE3_CALLS
 from .nightscout import REMOTE as NIGHTSCOUT_CALLS
 from .pod import REMOTE as POD_CALLS
@@ -215,6 +216,9 @@ def _serve_connection(conn, drv, target, _shutdown):
                     elif method in LIBRE3_CALLS:      # `th libre3`: the same
                         from . import libre3
                         resp = {"ok": True, "result": _encode(getattr(libre3, method)(target, *args, **kwargs))}
+                    elif method in G7_CALLS:          # `th g7`: the same
+                        from . import g7
+                        resp = {"ok": True, "result": _encode(getattr(g7, method)(target, *args, **kwargs))}
                     elif method in NIGHTSCOUT_CALLS:  # `th nightscout`: TCP too
                         from . import nightscout
                         resp = {"ok": True, "result": _encode(getattr(nightscout, method)(target, *args, **kwargs))}

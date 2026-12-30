@@ -30,12 +30,16 @@ OPTIONS: dict[str, tuple[str, str, str]] = {
     "faketandem_ref": ("faketandem branch, tag or commit", REF, ""),
     "pod_ref": ("LoopKit/pod branch or tag", REF, ""),
     "libre3sim_ref": ("LoopKit/libre3sim branch, tag or commit; default: the pinned one", REF, ""),
+    "g7sim_ref": ("LoopKit/g7sim branch, tag or commit, for cgm=g7; default: the pinned one", REF, ""),
 }
+# An emulated CGM's ref -> the setting it is (harness/config.py). Set but blank would hide the pinned commit
+SENSOR_REFS = {"libre3sim_ref": "TH_LIBRE3SIM_REF", "g7sim_ref": "TH_G7CGM_REF"}
 # The emulator each ref is of: (input, whether that value runs it)
 REF_OF = {
     "faketandem_ref": ("pump", lambda v: v == "faketandem"),
     "pod_ref": ("pump", lambda v: v.startswith("pod-")),
     "libre3sim_ref": ("cgm", lambda v: v == "libre3"),
+    "g7sim_ref": ("cgm", lambda v: v == "g7"),
 }
 
 
@@ -85,6 +89,5 @@ def job_env(options: dict[str, str]) -> dict[str, str]:
     env = {"TH_XCODE_APP": f"/Applications/Xcode_{v['xcode']}.app", "TH_SIM_DEVICE": v["sim_device"],
            "TH_SIM_RUNTIME": v["sim_runtime"], "IN_WATCH_MODEL": v["watch_model"],
            "IN_FAKETANDEM_REF": v["faketandem_ref"], "IN_POD_REF": v["pod_ref"]}
-    if v["libre3sim_ref"]:
-        env["TH_LIBRE3SIM_REF"] = v["libre3sim_ref"]        # set but blank would hide the pinned commit
+    env.update({name: v[key] for key, name in SENSOR_REFS.items() if v[key]})
     return env

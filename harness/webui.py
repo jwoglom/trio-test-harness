@@ -232,8 +232,8 @@ def _job_env(inp: dict) -> dict:
             env["TH_SIM_DEVICE"] = inp["sim_device"]
         if inp.get("sim_runtime"):
             env["TH_SIM_RUNTIME"] = inp["sim_runtime"]
-        if inp.get("libre3sim_ref"):
-            env["TH_LIBRE3SIM_REF"] = inp["libre3sim_ref"]
+        from .buildoptions import SENSOR_REFS
+        env.update({name: inp[key] for key, name in SENSOR_REFS.items() if inp.get(key)})
     return env
 
 
@@ -344,15 +344,17 @@ class Manager:
         from .pipeline import CGMS
         if cgm not in CGMS:
             raise ValueError(f"cgm: {', '.join(CGMS)}")
-        if cgm == "libre3" and (target != "simulator" or app != "trio" or pump.startswith("pod-")):
-            raise ValueError("cgm: libre3 runs with Trio on the simulator, and not with a pod")
+        if cgm != "simulator" and (target != "simulator" or app != "trio" or pump.startswith("pod-")):
+            raise ValueError(f"cgm: {cgm} runs with Trio on the simulator, and not with a pod")
         pump_scenario, faketandem_ref = text("pump_scenario", 200), text("faketandem_ref", 100)
         pod_ref = text("pod_ref", 100)
         if pod_ref and not re.fullmatch(r"[\w./-]+", pod_ref):
             raise ValueError("pod_ref: letters, digits and . / - _ only")
-        libre3sim_ref = text("libre3sim_ref", 100)      # from `job run`; the page has no field for it
-        if libre3sim_ref and not re.fullmatch(r"[\w./-]+", libre3sim_ref):
-            raise ValueError("libre3sim_ref: letters, digits and . / - _ only")
+        from .buildoptions import SENSOR_REFS
+        sensor_refs = {key: text(key, 100) for key in SENSOR_REFS}      # from `job run`; the page has no fields for them
+        for key, ref in sensor_refs.items():
+            if ref and not re.fullmatch(r"[\w./-]+", ref):
+                raise ValueError(f"{key}: letters, digits and . / - _ only")
         # several presets, run one after another (harness/rounds.py), override the single choice
         pump_scenario = text("pump_scenarios", 1000) or pump_scenario
         if pump_scenario and pump != "faketandem":
@@ -383,7 +385,7 @@ class Manager:
                 "sim_device": text("sim_device", 100), "sim_runtime": text("sim_runtime", 100),
                 "devices": devices, "watch_model": text("watch_model", 100),
                 "pump": pump, "pump_setup": pump_setup, "pump_scenario": pump_scenario, "faketandem_ref": faketandem_ref,
-                "pod_ref": pod_ref, "libre3sim_ref": libre3sim_ref, "cgm": cgm, "nightscout": nightscout}
+                "pod_ref": pod_ref, **sensor_refs, "cgm": cgm, "nightscout": nightscout}
 
     # --- running ---
 
@@ -421,9 +423,10 @@ def _sims(inp: dict) -> list[str]:
     """The fake devices a job sets up (jobs from before the split have one "smoke" flag). The faketandem pump is
     seeded or walked and a pod is paired or left (`_pairs_pod`), so neither comes with the Pump Simulator."""
     old = inp.get("smoke", True)
+    from . import cgmsim
     cgm = "CGM Simulator" if inp.get("app") == "loop" else "Glucose Simulator"
-    if inp.get("cgm") == "libre3":
-        cgm = "FreeStyle Libre 3"
+    if emulated := cgmsim.module(inp.get("cgm")):
+        cgm = emulated.NAME
     emulated = (inp.get("pump") or "simulator") != "simulator"
     return [n for n, k in ((cgm, "cgm_sim"), ("Pump Simulator", "pump_sim"))
             if inp.get(k, old) and not (emulated and k == "pump_sim")]
@@ -464,7 +467,7 @@ def run_job(job: Job) -> None:
     elif (inp.get("pump") or "").startswith("pod-"):
         cmd += ["--pump", inp["pump"], "--pump-setup", inp.get("pump_setup") or "preseed"]
         cmd += ["--pod-ref", inp["pod_ref"]] if inp.get("pod_ref") else []
-    cmd += ["--cgm", inp["cgm"]] if inp.get("cgm") == "libre3" else []
+    cmd += ["--cgm", inp["cgm"]] if inp.get("cgm", "simulator") != "simulator" else []
     cmd += ["--nightscout"] if inp.get("nightscout") else []
     rc, out = job.sh(cmd, env)
     # The pipeline prints its run directory at the end ("run: <dir>"); runs/.current may belong to another session.
@@ -501,10 +504,11 @@ def run_job(job: Job) -> None:
         def build_prompt() -> str:
             """One agent pass's prompt; with several pump scenarios each pass's names its round and that round's
             pump setup (harness/rounds.py)."""
-            from . import libre3
-            names = [libre3.smoke_note(rd) if n == libre3.NAME else n for n in sims]
+            from . import cgmsim
+            emulated = cgmsim.module(inp.get("cgm"))
+            names = [cgmsim.smoke_note(rd) if emulated and n == emulated.NAME else n for n in sims]
             smoke_note = f", with the {' and '.join(names)} configured" if sims else ""
-            more = focus + libre3.agent_notes(rd)      # empty but for a --cgm libre3 run
+            more = focus + cgmsim.agent_notes(rd)      # empty but for an emulated sensor
             if inp.get("pump") == "faketandem":
                 from . import faketandem
                 setup = (read_json(rd / "run.json", {}).get("pump") or {}).get("setup") or inp.get("pump_setup")
@@ -623,8 +627,8 @@ def run_job(job: Job) -> None:
     elif (inp.get("pump") or "").startswith("pod-"):
         # the pod's side of the run (status, log) into the run, as in CI
         job.sh(["./trio-test-harness", "pod", "stop", *(["--save", "--run", str(rd)] if rd else [])], env)
-    if inp.get("cgm") == "libre3":
-        job.sh(["./trio-test-harness", "libre3", "stop", *(["--save", "--run", str(rd)] if rd else [])], env)
+    if inp.get("cgm", "simulator") != "simulator":
+        job.sh(["./trio-test-harness", inp["cgm"], "stop", *(["--save", "--run", str(rd)] if rd else [])], env)
     if inp.get("nightscout"):
         # what Nightscout holds and the requests it got into the run, as in CI
         job.sh(["./trio-test-harness", "nightscout", "stop", *(["--save", "--run", str(rd)] if rd else [])], env)

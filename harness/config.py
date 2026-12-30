@@ -83,7 +83,14 @@ DEFAULTS = {
     "TH_LIBRE3SIM_BIN": "",           # a libre3sim binary to run instead of building one
     "TH_LIBRE3SIM_SOCKET": "",        # the Unix socket it serves; blank = one of this checkout's own
     "TH_LIBRE3_ASSUME_SUPPORTED": "", # 1: build for it although the checkout's LibreLoop shows no libre3sim support
-    "TH_G7SIM_REPO": "LoopKit/g7sim", # where ImpossiBLE's pin and patches come from (simulator/build-impossible.sh)
+    "TH_G7CGM_REPO": "LoopKit/g7sim", # --cgm g7: the Dexcom G7 emulator, built with Go from here
+    # its commit, pinned (g7sim has no releases); a branch or tag works too
+    "TH_G7CGM_REF": "e3eddfd71d25711691f57d2985510f4aceee3c2a",
+    "TH_G7CGM_DIR": "",               # a local g7sim checkout to build instead
+    "TH_G7CGM_BIN": "",               # a g7sim binary to run instead of building one
+    "TH_G7CGM_SOCKET": "",            # the Unix socket it serves; blank = one of this checkout's own
+    "TH_G7_ASSUME_SUPPORTED": "",     # 1: build for it although the checkout's G7SensorKit shows no pairing over ImpossiBLE
+    "TH_G7SIM_REPO": "LoopKit/g7sim", # a pod's, not --cgm g7's: where its ImpossiBLE's pin and patches come from (simulator/build-impossible.sh)
     "TH_G7SIM_REF": "main",
     "TH_IMPOSSIBLE_DYLIB": "",        # a libImpossiBLE.dylib (iOS Simulator) to inject instead of building one
     "TH_NIGHTSCOUT_VERSION": "",      # --nightscout: the release of nightscout/cgm-remote-monitor; blank = the pinned one (harness/nightscout.py)

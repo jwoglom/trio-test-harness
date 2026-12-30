@@ -130,8 +130,8 @@ button.small{padding:2px 9px;font-size:12px;margin-top:8px;display:block}
     <label class="check"><input type="checkbox" name="pump_sim" checked>Use Pump Simulator</label>
     <fieldset id="pumpfields">
       <label for="cgm">CGM (simulator)</label>
-      <select id="cgm" name="cgm" title="libre3: LoopKit/libre3sim, a FreeStyle Libre 3 emulator Trio's LibreLoop pairs with and reads through ImpossiBLE. Trio only, and not with a pod. With the CGM box above unticked, the agent pairs it">
-        <option value="simulator" selected>the app's simulated CGM</option><option value="libre3">FreeStyle Libre 3 on libre3sim</option></select>
+      <select id="cgm" name="cgm" title="libre3: LoopKit/libre3sim, a FreeStyle Libre 3 emulator; g7: LoopKit/g7sim, a Dexcom G7 emulator. Trio's own driver (LibreLoop, G7SensorKit) pairs with it and reads it through ImpossiBLE. Trio only, and not with a pod. With the CGM box above unticked, the agent pairs it">
+        <option value="simulator" selected>the app's simulated CGM</option><option value="libre3">FreeStyle Libre 3 on libre3sim</option><option value="g7">Dexcom G7 on g7sim</option></select>
       <div class="row">
         <div><label for="pump">Pump (simulator)</label>
           <select id="pump" name="pump" title="faketandem: a Tandem Mobi emulator; TandemKit is built on its virtual pump (Debug only). pod: LoopKit/pod, an Omnipod emulator the app's OmnipodKit reaches through ImpossiBLE (Trio dev, LoopWorkspace next-dev)">
