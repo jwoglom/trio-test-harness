@@ -426,6 +426,16 @@ watch size, the emulators' refs) are now one JSON object, `build_options` (`harn
 leaves 21. **A caller of e2e.yml that sends `xcode`, `sim_device`, `sim_runtime`, `watch_model` or `faketandem_ref` as
 inputs is refused by GitHub until it moves them there**; the eight workflows, `trio-test-ci`'s flags and `job run -f` keep
 the old names.
+- Run 52638781735, Trio e2e (simulator) on nightscout/Trio#1925 with `cgm: libre3` and `nightscout`: both set up unaided,
+  and worked together for 50 minutes. From 00:02 to 00:39 Nightscout held one entry a minute, 30 of them marked
+  `Trio-LibreLoop-1min` and none of those in Trio's own table; `fail --status 503` and the backlog after `--clear` show in
+  `requests.jsonl`. It is also the first check of a per-app workflow packing its fields into `build_options` (all defaults).
+- Run 52638785568, Combined e2e with `{"sim_device": "iPhone 17 Pro", "xcode": "27.0"}`: both reached every step.
+  Whether the simulator was a 17 Pro is not recorded: `ensure_simulator` reuses a `TrioHarness` of the runtime whatever
+  its model, and the 17's screen has the same size.
+- **Not verified on GitHub**: the ref keys and `watch_model`, a non-default Xcode, and a wrong `build_options` (unit tests only).
+- Seen in Trio, not the harness: "Upload Glucose" turned off comes back on at LibreLoop's next reading, because Trio
+  copies the CGM driver's `shouldSyncToRemoteService` over it (`FetchGlucoseManager`, `PluginSource`).
 
 ## CI: one workflow per app and pump, and Combined e2e (2026-11-29): not yet run on GitHub
 The one `workflow_dispatch` workflow with an `app` and a `pump` input gained eight beside it, each with only its
