@@ -12,6 +12,8 @@ from argparse import Namespace
 from pathlib import Path
 from unittest import mock
 
+from harness import cgmsim as S
+from harness import g7 as G
 from harness import libre3 as L
 from harness import libre3cli as C
 from harness import pipeline
@@ -76,6 +78,7 @@ class Process(unittest.TestCase):
         patches = [mock.patch.object(L, n, self.tmp / n.lower()) for n in
                    ("STATE_FILE", "LOG_FILE", "SENSOR_STATE_FILE", "KEYS_FILE")]
         patches += [mock.patch.object(P, "STATE_FILE", self.tmp / "pod.json"),
+                    mock.patch.object(G, "STATE_FILE", self.tmp / "g7.json"),
                     mock.patch("harness.libre3.prepare", side_effect=lambda library=True: {
                         "binary": str(self.bin), "sha": "abc", **({"dylib": str(self.lib)} if library else {})}),
                     mock.patch("harness.libre3.socket_path", return_value=str(self.tmp / "s.sock")),
@@ -232,7 +235,7 @@ class Setup(unittest.TestCase):
         self.assertEqual(pipeline.smoke_devices(args), ["FreeStyle Libre 3 (libre3sim)", "Pump Simulator"])
         args.no_cgm_sim = True
         self.assertEqual(pipeline.smoke_devices(args), ["Pump Simulator"])
-        self.assertFalse(pipeline.uses_libre3(Namespace()))       # a round saved before there was --cgm
+        self.assertIsNone(pipeline.emulated_cgm(Namespace()))       # a round saved before there was --cgm
 
     def test_the_web_ui_takes_it_where_it_runs(self):
         form = {"app": "trio", "target": "simulator", "trio": "dev", "cgm": "libre3"}
@@ -244,13 +247,13 @@ class Setup(unittest.TestCase):
 
     def test_agent_notes_follow_the_run(self):
         d = Path(tempfile.mkdtemp())
-        self.assertEqual(L.agent_notes(d), "")
+        self.assertEqual(S.agent_notes(d), "")
         (d / "run.json").write_text(json.dumps({"cgm": {"kind": "libre3", "paired": True}}))
-        self.assertIn("has paired the sensor", L.agent_notes(d))
-        self.assertIn("paired and connected", L.smoke_note(d))
+        self.assertIn("has paired the sensor", S.agent_notes(d))
+        self.assertIn("paired and connected", S.smoke_note(d))
         (d / "run.json").write_text(json.dumps({"cgm": {"kind": "libre3", "paired": False}}))
-        self.assertIn("has **not** been paired", L.agent_notes(d))
-        self.assertNotIn("{state}", L.agent_notes(d))
+        self.assertIn("has **not** been paired", S.agent_notes(d))
+        self.assertNotIn("{state}", S.agent_notes(d))
 
 
 def node(label, identifier=""):

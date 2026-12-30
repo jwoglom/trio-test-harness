@@ -88,6 +88,8 @@ class Form(unittest.TestCase):
         self.assertEqual(jobrun.form({"build_options": "{}"}), jobrun.form({}))
         f = webui.Manager.validate(jobrun.form({"cgm": "libre3", "build_options": '{"libre3sim_ref": "abc"}'}))
         self.assertEqual(webui._job_env(f)["TH_LIBRE3SIM_REF"], "abc")
+        f = webui.Manager.validate(jobrun.form({"cgm": "g7", "build_options": '{"g7sim_ref": "abc"}'}))
+        self.assertEqual((webui._job_env(f)["TH_G7CGM_REF"], "TH_LIBRE3SIM_REF" in webui._job_env(f)), ("abc", False))
         for bad in ('{"xcod": "26.2"}', "[]", '{"pod_ref": "x"}'):
             with self.assertRaisesRegex(HarnessError, "build_options"):
                 jobrun.form({"build_options": bad})

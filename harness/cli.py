@@ -453,6 +453,11 @@ def cmd_libre3(args):
     return libre3cli.run(args, run_of=_run)
 
 
+def cmd_g7(args):
+    from . import g7cli
+    return g7cli.run(args, run_of=_run)
+
+
 def cmd_nightscout(args):
     from . import nightscoutcli
     return nightscoutcli.run(args, run_of=_run, driver=get_driver, target=_target(args))
@@ -1498,11 +1503,12 @@ def cmd_flow(args):
         status = OP.add_pod(drv, r, F, mode, timeout=args.timeout)
         for line in P.summary(status):
             print(line)
-    elif args.sub == "add-libre3":
-        from . import libre3 as L
-        if not hasattr(F, "add_libre3"):
-            raise HarnessError(f"flow add-libre3 is for Trio; {F.NAME}'s screens are not driven yet")
-        print("\n".join(L.summary(F.add_libre3(drv, r))))
+    elif args.sub in ("add-libre3", "add-g7"):
+        from .cgmsim import module
+        kind = args.sub.removeprefix("add-")
+        if not hasattr(F, f"add_{kind}"):
+            raise HarnessError(f"flow {args.sub} is for Trio; {F.NAME}'s screens are not driven yet")
+        print("\n".join(module(kind).summary(getattr(F, f"add_{kind}")(drv, r))))
     elif args.sub in ("tandem-feature-flags", "tandem-feature-flag"):
         from .flows import tandemkit as TK
         if not args.here:
@@ -1904,6 +1910,11 @@ def build_parser() -> argparse.ArgumentParser:
     from . import libre3cli as L3C
     L3C.add_parsers(l3.add_subparsers(dest="sub", required=True))
     l3.set_defaults(fn=cmd_libre3)
+    g7 = sp.add_parser("g7", help="the Dexcom G7 emulator a --cgm g7 run reads from (LoopKit/g7sim): start/stop it, set "
+                                  "its glucose, take it out of range, break its bond, make it fail or expire (harness/g7.py)")
+    from . import g7cli as G7C
+    G7C.add_parsers(g7.add_subparsers(dest="sub", required=True))
+    g7.set_defaults(fn=cmd_g7)
 
     ns = sp.add_parser("nightscout", help="the Nightscout a --nightscout run uploads to: start/stop it, connect Trio, read "
                                           "what it holds and every request it got, make uploads fail (harness/nightscout.py)")
@@ -2183,6 +2194,9 @@ def build_parser() -> argparse.ArgumentParser:
         x = fls.add_parser(name); x.add_argument("--run")
     x = fls.add_parser("add-libre3", help="pair the simulated Libre 3 (`th libre3 start`) in Trio: Add CGM ▸ FreeStyle "
                                           "Libre 3 / 3+, its pairing screens, until the sensor is connected")
+    x.add_argument("--run")
+    x = fls.add_parser("add-g7", help="pair the simulated Dexcom G7 (`th g7 start`) in Trio: Add CGM ▸ Dexcom G7 / ONE+ / "
+                                      "Stelo, its pairing screens, until the app has collected a reading")
     x.add_argument("--run")
     x = fls.add_parser("add-pod", help="pair the simulated pod (`th pod start`) in the app: Add pump ▸ Omnipod, its "
                                        "setup screens, Pair Pod, priming, the cannula, until the pod is running")

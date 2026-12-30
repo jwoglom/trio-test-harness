@@ -17,13 +17,15 @@ class Parse(unittest.TestCase):
             self.assertEqual(B.parse(text, B.XCODES), {}, text)
         self.assertEqual(B.job_env({}), {
             "TH_XCODE_APP": "/Applications/Xcode_27.0.app", "TH_SIM_DEVICE": "iPhone 17", "TH_SIM_RUNTIME": "",
-            "IN_WATCH_MODEL": "", "IN_FAKETANDEM_REF": "", "IN_POD_REF": ""})      # no TH_LIBRE3SIM_REF: the pinned one
+            "IN_WATCH_MODEL": "", "IN_FAKETANDEM_REF": "", "IN_POD_REF": ""})      # no TH_LIBRE3SIM_REF, TH_G7CGM_REF: the pinned ones
 
     def test_what_is_given(self):
         got = B.parse('{"xcode": 26.2, "sim_device": "iPad Pro 13-inch (M4)", "libre3sim_ref": "feat/x"}', B.XCODES)
         self.assertEqual(got, {"xcode": "26.2", "sim_device": "iPad Pro 13-inch (M4)", "libre3sim_ref": "feat/x"})
         env = B.job_env(got)
         self.assertEqual((env["TH_XCODE_APP"], env["TH_LIBRE3SIM_REF"]), ("/Applications/Xcode_26.2.app", "feat/x"))
+        env = B.job_env(B.parse('{"g7sim_ref": "abc"}'))
+        self.assertEqual((env["TH_G7CGM_REF"], "TH_LIBRE3SIM_REF" in env, "TH_G7SIM_REF" in env), ("abc", False, False))
 
     def test_mistakes_are_errors(self):
         for text, why in (("xcode=26.2", "not JSON"), ("[]", "an array"), ('"x"', "object"), ('{"xcod": "26.2"}', "unknown 'xcod'"),
@@ -37,7 +39,9 @@ class Parse(unittest.TestCase):
     def test_a_ref_needs_its_emulator(self):
         B.check_emulators({"pod_ref": "x"}, "pod-o5", "")
         B.check_emulators({"faketandem_ref": "x", "libre3sim_ref": "y"}, "faketandem", "libre3")
-        for options, pump, cgm in (({"pod_ref": "x"}, "", ""), ({"faketandem_ref": "x"}, "pod-dash", ""),
+        B.check_emulators({"g7sim_ref": "x"}, "simulator", "g7")
+        for options, pump, cgm in (({"g7sim_ref": "x"}, "", "libre3"), ({"g7sim_ref": "x"}, "pod-dash", ""),
+                                   ({"pod_ref": "x"}, "", ""), ({"faketandem_ref": "x"}, "pod-dash", ""),
                                    ({"libre3sim_ref": "x"}, "simulator", "simulator")):
             with self.assertRaisesRegex(B.BuildOptionsError, "no use"):
                 B.check_emulators(options, pump, cgm)

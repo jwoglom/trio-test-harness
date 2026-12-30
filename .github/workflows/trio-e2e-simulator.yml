@@ -35,9 +35,9 @@ on:
         type: boolean
         default: true
       cgm:
-        description: "CGM: simulator (the Glucose Simulator) or libre3 (an emulated FreeStyle Libre 3, libre3sim, which the smoke stage pairs through the app's screens; needs a LibreLoop with libre3sim support: Trio dev)"
+        description: "CGM: simulator (the Glucose Simulator), libre3 (an emulated FreeStyle Libre 3; needs a LibreLoop with libre3sim support: Trio dev) or g7 (an emulated Dexcom G7). The smoke stage pairs either through the app's screens"
         type: choice
-        options: ["simulator", "libre3"]
+        options: ["simulator", "libre3", "g7"]
         default: "simulator"
       nightscout:
         description: "Run a real Nightscout beside the simulator and connect Trio to it, uploads on"

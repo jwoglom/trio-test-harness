@@ -531,6 +531,65 @@ def add_libre3(drv: Driver, run: Run | None = None, attempts: int = 2) -> dict:
     return status
 
 
+# G7SensorKit's screens (G7SensorKitUI, G7UICoordinator), from its row in the CGM picker: Dexcom G7 (Pair Sensor) ->
+# Apply the Sensor (Sensor Is On, Continue) -> Scan the Applicator (Scan Applicator, which the Simulator answers with one
+# package's code and serial; or Enter Code by Hand, which goes on by itself at the fourth digit) -> Searching, Connecting,
+# Pairing (Try Again when it fails) -> Sensor Paired (Continue, or Done) -> Dexcom Share (Not Now).
+G7_ROW = "devicePickerItem-G7CGMManager"        # "Dexcom G7 / ONE+ / Stelo", under Dexcom
+G7_CODE_SCREEN = "Enter the 4-digit pairing code"
+
+
+def _add_g7_once(drv: Driver, run: Run | None, via_settings: bool, code: str | None = None, timeout: float = 240) -> None:
+    """`code`: typed by hand; None scans."""
+    _open_cgm_picker(drv, run, via_settings)
+    _tap_picker_row(drv, G7_ROW)
+    pair_g7(drv, run, code, timeout)
+
+
+def pair_g7(drv: Driver, run: Run | None, code: str | None = None, timeout: float = 240) -> None:
+    """From G7SensorKit's first setup screen to its last."""
+    buttons = ("Pair Sensor", "Sensor Is On, Continue", "Enter Code by Hand" if code else "Scan Applicator", "Not Now",
+               "Done", "Continue")
+    deadline, seen = time.time() + timeout, set()
+    while time.time() < deadline:
+        time.sleep(1.5)
+        if drv.find("Try Again", exact=True):
+            labels = [n.label for n in drv.ui_tree() if len(n.label) > 20]
+            raise HarnessError("G7SensorKit's pairing failed: " + (" | ".join(labels[-4:]) or "it offers Try Again"))
+        if code and drv.find(G7_CODE_SCREEN):
+            if "code" not in seen:
+                seen.add("code")
+                drv.type_text(code)
+                step(run, drv, "g7-code", "Dexcom G7 pairing: the sensor's code typed by hand")
+            continue
+        button = next((b for b in buttons if drv.find(b, exact=True)), None)
+        if not button:
+            continue
+        if button not in seen:
+            step(run, drv, "g7-" + button.lower().replace(",", "").replace(" ", "-"),
+                 f"Dexcom G7 pairing: about to tap {button}")
+            seen.add(button)
+        drv.tap_text(button, exact=True, ocr_fallback=False)
+        if button in ("Not Now", "Done"):
+            time.sleep(2)
+            return
+    raise HarnessError(f"G7SensorKit's pairing did not finish in {timeout:g} s")
+
+
+def add_g7(drv: Driver, run: Run | None = None, attempts: int = 2) -> dict:
+    """Pair the running simulated Dexcom G7 (harness/g7.py) through G7SensorKit's own screens. The sensor is the judge:
+    returns its status once it says the app has authenticated and collected a reading."""
+    from .. import g7
+    status = g7.status()       # no sensor: say so before touching the app
+    code = None if g7.scannable(status) else status["code"]
+    _add_device(drv, run, "cgm", "Add CGM", lambda *a, **kw: _add_g7_once(*a, code=code, **kw), attempts)
+    status = g7.wait_until_connected()
+    if not status:
+        raise HarnessError("Trio added the Dexcom G7 but has collected no reading from the sensor: "
+                           + "; ".join(g7.summary()))
+    return status
+
+
 def add_pump_simulator(drv: Driver, run: Run | None = None, attempts: int = 2) -> None:
     _add_device(drv, run, "pump", "Add pump", _add_pump_once, attempts)
 

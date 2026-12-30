@@ -60,9 +60,9 @@ on:
         type: boolean
         default: true
       cgm:
-        description: "CGM: simulator (the app's built-in one) or libre3 (an emulated FreeStyle Libre 3; Trio only, not with a pod; needs a LibreLoop with libre3sim support: Trio dev)"
+        description: "CGM: simulator (the app's built-in one), libre3 (an emulated FreeStyle Libre 3) or g7 (an emulated Dexcom G7); both Trio only, not with a pod, and libre3 needs a LibreLoop with libre3sim support (Trio dev)"
         type: choice
-        options: [simulator, libre3]
+        options: [simulator, libre3, g7]
         default: simulator
       pump:
         description: "Pump to test with: simulator (the app's built-in Pump Simulator), faketandem (an emulated Tandem Mobi; Debug builds only), or pod-dash / pod-o5 (an emulated Omnipod DASH / Omnipod 5 pod; needs an OmnipodKit with ImpossiBLE support: Trio dev, LoopWorkspace next-dev)"
@@ -113,7 +113,7 @@ on:
         type: boolean
         default: false
       build_options:
-        description: "Settings that rarely change, as a JSON object; {} is all defaults. Keys: xcode (27.0, or 26.2), sim_device (iPhone 17), sim_runtime (newest installed), watch_model (46mm), faketandem_ref, pod_ref, libre3sim_ref. Example: {\"xcode\": \"26.2\", \"pod_ref\": \"my-branch\"}"
+        description: "Settings that rarely change, as a JSON object; {} is all defaults. Keys: xcode (27.0, or 26.2), sim_device (iPhone 17), sim_runtime (newest installed), watch_model (46mm), faketandem_ref, pod_ref, libre3sim_ref, g7sim_ref. Example: {\"xcode\": \"26.2\", \"pod_ref\": \"my-branch\"}"
         type: string
         default: "{}"
 
@@ -159,7 +159,7 @@ on:
         type: boolean
         default: true
       cgm:
-        description: "CGM: simulator (the app's built-in one) or libre3 (an emulated FreeStyle Libre 3; Trio only, not with a pod)"
+        description: "CGM: simulator (the app's built-in one), libre3 (an emulated FreeStyle Libre 3) or g7 (an emulated Dexcom G7); both Trio only, not with a pod"
         type: string
         default: simulator
       pump_setup:
@@ -204,7 +204,7 @@ on:
         type: boolean
         default: false
       build_options:
-        description: "Settings that rarely change, as a JSON object; {} is all defaults. Keys: xcode (27.0, or 26.2), sim_device (iPhone 17), sim_runtime (newest installed), watch_model (46mm), faketandem_ref, pod_ref, libre3sim_ref. Example: {\"xcode\": \"26.2\", \"pod_ref\": \"my-branch\"}"
+        description: "Settings that rarely change, as a JSON object; {} is all defaults. Keys: xcode (27.0, or 26.2), sim_device (iPhone 17), sim_runtime (newest installed), watch_model (46mm), faketandem_ref, pod_ref, libre3sim_ref, g7sim_ref. Example: {\"xcode\": \"26.2\", \"pod_ref\": \"my-branch\"}"
         type: string
         default: "{}"
 
@@ -263,7 +263,7 @@ jobs:
 
       # Maps the source fields onto trio-test-e2e flags (rules in ci/inputs.py) and picks the PR
       # the run is about: the app's own PR, else the first submodule PR. build_options (harness/buildoptions.py) becomes
-      # the later steps' TH_XCODE_APP, TH_SIM_DEVICE, TH_SIM_RUNTIME, TH_LIBRE3SIM_REF and IN_WATCH_MODEL, IN_*_REF.
+      # the later steps' TH_XCODE_APP, TH_SIM_DEVICE, TH_SIM_RUNTIME, TH_LIBRE3SIM_REF, TH_G7CGM_REF and IN_WATCH_MODEL, IN_*_REF.
       - name: Validate inputs
         id: v
         env:
@@ -286,9 +286,9 @@ jobs:
           uv pip install --quiet --python .venv/bin/python -r requirements.txt
 
       # faketandem (TH_FAKETANDEM_REF) and pod (TH_POD_REF) are built from source with Go; pod-o5's registration data
-      # is generated with it too. libre3sim (TH_LIBRE3SIM_REF) as well.
+      # is generated with it too. libre3sim (TH_LIBRE3SIM_REF) and g7sim (TH_G7CGM_REF) as well.
       - name: Set up Go
-        if: inputs.pump == 'faketandem' || startsWith(inputs.pump, 'pod-') || inputs.cgm == 'libre3'
+        if: inputs.pump == 'faketandem' || startsWith(inputs.pump, 'pod-') || inputs.cgm == 'libre3' || inputs.cgm == 'g7'
         uses: actions/setup-go@v5
         with:
           go-version: stable
@@ -365,8 +365,8 @@ jobs:
           set -euo pipefail
           if [ "$IN_APP" = loop ]; then cgm="CGM Simulator" prompt_file=ci/agent-prompt-loop.md
           else cgm="Glucose Simulator" prompt_file=ci/agent-prompt.md; fi
-          if [ "$IN_CGM" = libre3 ]; then
-            cgm=$(RUN_DIR="$RUN_DIR" .venv/bin/python -c 'import os; from harness import libre3; print(libre3.smoke_note(os.environ["RUN_DIR"]))' || echo "FreeStyle Libre 3 on libre3sim")
+          if [ "$IN_CGM" != simulator ]; then
+            cgm=$(RUN_DIR="$RUN_DIR" .venv/bin/python -c 'import os; from harness import cgmsim; print(cgmsim.smoke_note(os.environ["RUN_DIR"]))' || echo "emulated $IN_CGM sensor")
           fi
           # The prompt of one agent pass. With several pump scenarios (harness/rounds.py) each pass gets its own: the
           # round's pump setup, its faketandem notes, what preparing it left undone, and which round it is.
@@ -390,8 +390,8 @@ jobs:
             extra="$extra$(RUN_DIR="$RUN_DIR" .venv/bin/python -c 'import os; from harness import faketandem; print(faketandem.agent_notes(os.environ["RUN_DIR"]))' || echo "::warning::the faketandem notes failed" >&2)"
             # the simulated pod: what it is, its commands, how to pair one (ci/agent-pod*.md)
             extra="$extra$(RUN_DIR="$RUN_DIR" .venv/bin/python -c 'import os; from harness import pod; print(pod.agent_notes(os.environ["RUN_DIR"]))' || echo "::warning::the pod notes failed" >&2)"
-            # the simulated FreeStyle Libre 3 (ci/agent-libre3.md)
-            extra="$extra$(RUN_DIR="$RUN_DIR" .venv/bin/python -c 'import os; from harness import libre3; print(libre3.agent_notes(os.environ["RUN_DIR"]))' || echo "::warning::the libre3 notes failed" >&2)"
+            # the emulated CGM, a FreeStyle Libre 3 or a Dexcom G7 (ci/agent-libre3.md, ci/agent-g7.md)
+            extra="$extra$(RUN_DIR="$RUN_DIR" .venv/bin/python -c 'import os; from harness import cgmsim; print(cgmsim.agent_notes(os.environ["RUN_DIR"]))' || echo "::warning::the CGM notes failed" >&2)"
             # Nightscout beside the simulator: its commands and whether the app is connected (ci/agent-nightscout.md)
             extra="$extra$(RUN_DIR="$RUN_DIR" .venv/bin/python -c 'import os; from harness import nightscout; print(nightscout.agent_notes(os.environ["RUN_DIR"]))' || echo "::warning::the Nightscout notes failed" >&2)"
             # which pump scenario this pass tests, of several (harness/rounds.py)
@@ -514,14 +514,14 @@ jobs:
           if [ -n "$RUN_DIR" ]; then ./trio-test-harness pod stop --save --run "$RUN_DIR"
           else ./trio-test-harness pod stop; fi
 
-      # The simulated Libre 3's side of the run (its status and log) goes into the run directory.
-      - name: Stop libre3sim
-        if: always() && inputs.cgm == 'libre3'
+      # The emulated CGM's side of the run (its status and log) goes into the run directory.
+      - name: Stop the emulated CGM
+        if: always() && (inputs.cgm == 'libre3' || inputs.cgm == 'g7')
         env:
           RUN_DIR: ${{ steps.e2e.outputs.run_dir }}
         run: |
-          if [ -n "$RUN_DIR" ]; then ./trio-test-harness libre3 stop --save --run "$RUN_DIR"
-          else ./trio-test-harness libre3 stop; fi
+          if [ -n "$RUN_DIR" ]; then ./trio-test-harness "$IN_CGM" stop --save --run "$RUN_DIR"
+          else ./trio-test-harness "$IN_CGM" stop; fi
 
       # What Nightscout holds, every request it got and its log go into the run directory; its database, API secret and
       # certificate key never do.

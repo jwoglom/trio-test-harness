@@ -19,9 +19,9 @@ try to work around them.
   `unlock`, `flow ...`, `run ...`, `report ...`). Commands that build, install or manage the simulator or
   WebDriverAgent (`build`, `install`, `sim erase`, `wda build`, ...) are expected to fail; you do not need them.
   `wda restart`, `wda start`, `wda stop` and `wda status` go through the daemon and work, and `daemon restart` gives
-  the running daemon a new driver; `daemon stop|start`, `faketandem start|stop`, `pod start|stop`, `libre3 start|stop` and
-  `nightscout start|stop` are refused,
-  because nothing started in this sandbox could replace what the job started outside it.
+  the running daemon a new driver; `daemon stop|start`, `faketandem start|stop`, `pod start|stop`, `libre3 start|stop`,
+  `g7 start|stop` and `nightscout start|stop` are refused, because nothing started in this sandbox could replace what the
+  job started outside it.
 - Coordinates are screenshot pixels; a swipe past the screen's edge is moved onto it. `scroll up|down --amount` is a
   fraction of the screen's height (0.5 is half), or pixels from 50.
 - Trio's oref cycle: `./trio-test-harness --target sim oref` forces one (the home screen's pull-down, which Trio
