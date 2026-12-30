@@ -83,9 +83,6 @@ on:
       pump_scenarios:
         description: "faketandem only: several presets, comma-separated, tested one after another in this job, each from a new pump and a reinstalled app, with an agent pass each (overrides pump_scenario; at most 6)"
         type: string
-      pump_ref:
-        description: "faketandem or a pod: the emulator's own branch or tag to build (jwoglom/faketandem, a commit too, or LoopKit/pod; blank: main)"
-        type: string
       nightscout:
         description: "Trio only: run a real Nightscout beside the simulator and connect the app to it, uploads on"
         type: boolean
@@ -95,11 +92,6 @@ on:
         type: choice
         options: [phone, phone+watch, auto]
         default: phone
-      watch_model:
-        description: "Watch size when the watch is used (default: TH_WATCH_SIM_DEVICE, Apple Watch Series 11 (46mm))"
-        type: choice
-        options: [default, 40mm, 41mm, 42mm, 44mm, 45mm, 46mm, 49mm]
-        default: default
       claude_model:
         description: "Claude model ID for the agent. Known: claude-sonnet-5-6, claude-opus-5-6, claude-fable-5-2, claude-haiku-5-5, claude-sonnet-5-5, claude-sonnet-5, claude-sonnet-4-6, claude-opus-5-5, claude-opus-5, claude-opus-4-8, claude-opus-4-7, claude-opus-4-6"
         type: string
@@ -120,18 +112,10 @@ on:
         description: "Post PR comment"
         type: boolean
         default: false
-      sim_device:
-        description: "Simulator device"
+      build_options:
+        description: "Settings that rarely change, as a JSON object; {} is all defaults. Keys: xcode (27.0, or 26.2), sim_device (iPhone 17), sim_runtime (newest installed), watch_model (46mm), faketandem_ref, pod_ref, libre3sim_ref. Example: {\"xcode\": \"26.2\", \"pod_ref\": \"my-branch\"}"
         type: string
-        default: iPhone 17
-      sim_runtime:
-        description: "Simulator runtime, e.g. iOS 26.3 (blank: newest installed)"
-        type: string
-      xcode:
-        description: "Xcode"
-        type: choice
-        options: ["26.2", "27.0"]
-        default: "27.0"
+        default: "{}"
 
   # For the workflow of one app and pump: the same inputs, in the types a called workflow takes (no choice). What a
   # caller does not offer keeps its default here. A caller's own name for the app's PR or branch (`trio`, `loop`)
@@ -190,10 +174,6 @@ on:
         description: "faketandem: several presets, comma-separated, tested one after another in this job, each from a new pump and a reinstalled app, with an agent pass each (overrides pump_scenario; at most 6)"
         type: string
         default: ""
-      pump_ref:
-        description: "faketandem or a pod: the emulator's own branch or tag to build (jwoglom/faketandem, a commit too, or LoopKit/pod; blank: main)"
-        type: string
-        default: ""
       nightscout:
         description: "Trio only: run a real Nightscout beside the simulator and connect the app to it, uploads on"
         type: boolean
@@ -202,10 +182,6 @@ on:
         description: "phone (the iPhone app only), phone+watch (also the app's Watch app on a paired watch simulator), or auto (a small model decides from the app's and submodules' PRs)"
         type: string
         default: phone
-      watch_model:
-        description: "Watch size when the watch is used (default: TH_WATCH_SIM_DEVICE, Apple Watch Series 11 (46mm))"
-        type: string
-        default: default
       claude_model:
         description: "Claude model ID for the agent. Known: claude-sonnet-5-6, claude-opus-5-6, claude-fable-5-2, claude-haiku-5-5, claude-sonnet-5-5, claude-sonnet-5, claude-sonnet-4-6, claude-opus-5-5, claude-opus-5, claude-opus-4-8, claude-opus-4-7, claude-opus-4-6"
         type: string
@@ -227,18 +203,10 @@ on:
         description: "Post PR comment"
         type: boolean
         default: false
-      sim_device:
-        description: "Simulator device"
+      build_options:
+        description: "Settings that rarely change, as a JSON object; {} is all defaults. Keys: xcode (27.0, or 26.2), sim_device (iPhone 17), sim_runtime (newest installed), watch_model (46mm), faketandem_ref, pod_ref, libre3sim_ref. Example: {\"xcode\": \"26.2\", \"pod_ref\": \"my-branch\"}"
         type: string
-        default: iPhone 17
-      sim_runtime:
-        description: "Simulator runtime, e.g. iOS 26.3 (blank: newest installed)"
-        type: string
-        default: ""
-      xcode:
-        description: "Xcode"
-        type: string
-        default: "27.0"
+        default: "{}"
 
 permissions:
   contents: read
@@ -276,13 +244,8 @@ jobs:
       # After its agent_minutes an agent pass is told, after every tool call, to wrap up (ci/agent-deadline.py), and
       # this many minutes later it is stopped; harness/webui.py has the same (AGENT_GRACE_MINUTES).
       AGENT_GRACE_MINUTES: 5
-      IN_PUMP_REF: ${{ inputs.pump_ref }}
       IN_NIGHTSCOUT: ${{ inputs.nightscout }}
-      IN_WATCH_MODEL: ${{ inputs.watch_model || 'default' }}
       IN_AGENT_INSTRUCTIONS: ${{ inputs.agent_instructions }}
-      TH_XCODE_APP: /Applications/Xcode_${{ inputs.xcode }}.app
-      TH_SIM_DEVICE: ${{ inputs.sim_device }}
-      TH_SIM_RUNTIME: ${{ inputs.sim_runtime }}
       # jwoglom/Trio carries feat/tandem (the TandemKit submodule) and upstream's branches; the workers'
       # bare mirror of nightscout/Trio serves as a reference, so most objects come from local disk.
       TH_TRIO_ORIGIN: jwoglom/Trio
@@ -299,9 +262,12 @@ jobs:
       - uses: actions/checkout@v4
 
       # Maps the source fields onto trio-test-e2e flags (rules in ci/inputs.py) and picks the PR
-      # the run is about: the app's own PR, else the first submodule PR.
+      # the run is about: the app's own PR, else the first submodule PR. build_options (harness/buildoptions.py) becomes
+      # the later steps' TH_XCODE_APP, TH_SIM_DEVICE, TH_SIM_RUNTIME, TH_LIBRE3SIM_REF and IN_WATCH_MODEL, IN_*_REF.
       - name: Validate inputs
         id: v
+        env:
+          IN_BUILD_OPTIONS: ${{ inputs.build_options }}
         run: python3 ci/inputs.py "$RUNNER_TEMP/e2e-args" >> "$GITHUB_OUTPUT"
 
       # Contents: read on jwoglom/Trio (its branches) and PR metadata; also used as TH_GIT_TOKEN for git.
@@ -356,15 +322,15 @@ jobs:
           # The fake CGM/pump setup steps are left out of report.html and the comment (everything else stays).
           if [ "$IN_SMOKE" = true ]; then args+=(--hide-setup-screenshots); fi
           args+=(--devices "$IN_DEVICES")
-          if [ "$IN_WATCH_MODEL" != default ]; then args+=(--watch-model "$IN_WATCH_MODEL"); fi
+          [ -z "$IN_WATCH_MODEL" ] || args+=(--watch-model "$IN_WATCH_MODEL")
           if [ "$IN_PUMP" = faketandem ]; then
             args+=(--pump faketandem --pump-setup "$IN_PUMP_SETUP")
             if [ -n "$IN_PUMP_SCENARIOS" ]; then args+=(--pump-scenario "$IN_PUMP_SCENARIOS")
             elif [ -n "$IN_PUMP_SCENARIO" ] && [ "$IN_PUMP_SCENARIO" != none ]; then args+=(--pump-scenario "$IN_PUMP_SCENARIO"); fi
-            [ -z "$IN_PUMP_REF" ] || args+=(--faketandem-ref "$IN_PUMP_REF")
+            [ -z "$IN_FAKETANDEM_REF" ] || args+=(--faketandem-ref "$IN_FAKETANDEM_REF")
           elif [[ "$IN_PUMP" == pod-* ]]; then
             args+=(--pump "$IN_PUMP" --pump-setup "$IN_PUMP_SETUP")
-            [ -z "$IN_PUMP_REF" ] || args+=(--pod-ref "$IN_PUMP_REF")
+            [ -z "$IN_POD_REF" ] || args+=(--pod-ref "$IN_POD_REF")
           fi
           if [ "$IN_CGM" != simulator ]; then args+=(--cgm "$IN_CGM"); fi
           if [ "$IN_NIGHTSCOUT" = true ]; then args+=(--nightscout); fi

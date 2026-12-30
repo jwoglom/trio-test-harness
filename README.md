@@ -627,10 +627,26 @@ A ninth workflow, `e2e-comment.yml`, posts an earlier run's comment (see "PR rep
 
 `e2e.yml` is also a workflow of its own, **Combined e2e**: started by hand it is every app and pump in one form, with
 all the parameters (`app` and `pump` beside everything in the table below). It is the workflow there was before the
-eight, under the same file name and inputs, so what started runs then still does (`gh workflow run e2e.yml -f app=loop
--f pump=faketandem …`, a script, another repo's tooling). Two things changed for such a caller: `comment_on_run` and
-`comment_body` are gone (`e2e-comment.yml` does that, with `pr` and `run_id`), and the emulator's ref, faketandem's or
-the pod's, is `pump_ref` (GitHub allows 25 inputs, and there is no room for one each). A blank
+eight, under the same file name, so what started runs then still does (`gh workflow run e2e.yml -f app=loop
+-f pump=faketandem …`, a script, another repo's tooling), with two changes. `comment_on_run` and `comment_body` are gone
+(`e2e-comment.yml` does that, with `pr` and `run_id`). And the settings that rarely change are one input,
+`build_options`, since GitHub allows 25 inputs: a JSON object, `{}` (every default) unless given:
+
+```
+gh workflow run e2e.yml -R jwoglom/trio-test-harness -f trio=dev -f pump=pod-o5 \
+  -f build_options='{"xcode": "26.2", "pod_ref": "my-branch"}'
+```
+
+| Key | Default |
+|---|---|
+| `xcode` | `27.0` (or `26.2`) |
+| `sim_device`, `sim_runtime` | `iPhone 17`, the newest installed |
+| `watch_model` | `TH_WATCH_SIM_DEVICE`, 46mm |
+| `faketandem_ref`, `pod_ref` | the emulator's `main`; an error in a run without that pump |
+| `libre3sim_ref` | the pinned commit; an error without `cgm=libre3`. Only here: the app's workflows have no field for it |
+
+An unknown key or a bad value fails the job's first step (`harness/buildoptions.py`; a new setting of this kind is a new
+key there). The eight keep a field for each of theirs and pack them into `build_options` for the job. A blank
 branch there is the harness's own default (`dev`; Loop: `feat/tandem-closed-beta`), not the pump's.
 `./trio-test-ci --combined` starts it. GitHub starts only workflows whose file is on the default branch, so of all
 these it is the one a harness branch can be tried with before it is merged: `./trio-test-ci <PR> --combined --ref
@@ -643,8 +659,8 @@ Moving a caller from Combined e2e to an app's and pump's own workflow:
 | `-f app=trio\|loop -f pump=simulator\|faketandem\|pod-dash\|pod-o5` | the workflow itself: `<trio\|loop>-e2e-<simulator\|tandemkit\|dash\|o5>.yml`. Neither is an input there, and GitHub refuses an input a workflow does not declare |
 | `-f trio=<PR or branch>` | `-f trio=…` in Trio's workflows, `-f loop=…` in Loop's |
 | `-f pump_setup=…` | the TandemKit, DASH and O5 workflows only |
-| `-f pump_scenario=… -f pump_scenarios=… -f faketandem_ref=…` | the TandemKit workflows only |
-| `-f pod_ref=…` | the DASH and O5 workflows only |
+| `-f pump_scenario=… -f pump_scenarios=…` | the TandemKit workflows only |
+| `-f build_options='{"xcode": …}'` | a field each: `-f xcode=… -f sim_device=… -f sim_runtime=… -f watch_model=…`, `-f faketandem_ref=…` in the TandemKit workflows, `-f pod_ref=…` in the DASH and O5 ones |
 | `-f cgm=libre3` | Trio's simulator and TandemKit workflows only |
 | `-f nightscout=true` | Trio's workflows only |
 | `-f configuration=…` with faketandem | not an input of the TandemKit workflows, which build Debug |

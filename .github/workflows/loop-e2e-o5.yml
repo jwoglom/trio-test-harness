@@ -106,14 +106,10 @@ jobs:
       skip_onboarding: ${{ inputs.skip_onboarding }}
       smoke: ${{ inputs.smoke }}
       pump_setup: ${{ inputs.pump_setup }}
-      pump_ref: ${{ inputs.pod_ref }}
       devices: ${{ inputs.devices }}
-      watch_model: ${{ inputs.watch_model }}
       claude_model: ${{ inputs.claude_model }}
       claude_effort: ${{ inputs.claude_effort }}
       agent_instructions: ${{ inputs.agent_instructions }}
       agent_minutes: ${{ format('{0}', inputs.agent_minutes) }}
       post_comment: ${{ inputs.post_comment }}
-      sim_device: ${{ inputs.sim_device }}
-      sim_runtime: ${{ inputs.sim_runtime }}
-      xcode: ${{ inputs.xcode }}
+      build_options: '{"pod_ref": ${{ toJSON(inputs.pod_ref) }}, "watch_model": ${{ toJSON(inputs.watch_model) }}, "sim_device": ${{ toJSON(inputs.sim_device) }}, "sim_runtime": ${{ toJSON(inputs.sim_runtime) }}, "xcode": ${{ toJSON(inputs.xcode) }} }'

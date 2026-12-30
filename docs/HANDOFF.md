@@ -415,10 +415,27 @@ Checked only on a Mac, without a simulator: `--refuse`, `--delay`, `--count` and
 and that a download and build into an empty cache works. **Not verified**: Trio's behaviour under `--refuse` and
 `--delay`; an x86_64 Mac (its mongod is pinned, never run); `--nightscout` together with faketandem, a pod, several pump
 scenarios or a watch; a walked onboarding; the web UI's job with the box ticked; the per-app workflows' `nightscout`
-input (the runs used "Trio e2e (simulator)" only) and Combined e2e's `pump_ref`.
+input (the runs used "Trio e2e (simulator)" only).
 
 Seen in Trio `dev`, cause not looked for: `ZISUPLOADEDTONS` stays 0 for glucose after a successful upload, and every
 upload sends the last 24 hours again (288 readings). Carbs are marked. Keep it in mind when testing uploads.
+
+## `build_options`, and `--cgm libre3` with `--nightscout` (2026-12-29)
+Both features need an input in Combined e2e, which had 24 of GitHub's 25. Its rarely changed settings (Xcode, simulator,
+watch size, the emulators' refs) are now one JSON object, `build_options` (`harness/buildoptions.py`, README "CI"), which
+leaves 21. **A caller of e2e.yml that sends `xcode`, `sim_device`, `sim_runtime`, `watch_model` or `faketandem_ref` as
+inputs is refused by GitHub until it moves them there**; the eight workflows, `trio-test-ci`'s flags and `job run -f` keep
+the old names.
+- Run 52638781735, Trio e2e (simulator) on nightscout/Trio#1925 with `cgm: libre3` and `nightscout`: both set up unaided,
+  and worked together for 50 minutes. From 00:02 to 00:39 Nightscout held one entry a minute, 30 of them marked
+  `Trio-LibreLoop-1min` and none of those in Trio's own table; `fail --status 503` and the backlog after `--clear` show in
+  `requests.jsonl`. It is also the first check of a per-app workflow packing its fields into `build_options` (all defaults).
+- Run 52638785568, Combined e2e with `{"sim_device": "iPhone 17 Pro", "xcode": "27.0"}`: both reached every step.
+  Whether the simulator was a 17 Pro is not recorded: `ensure_simulator` reuses a `TrioHarness` of the runtime whatever
+  its model, and the 17's screen has the same size.
+- **Not verified on GitHub**: the ref keys and `watch_model`, a non-default Xcode, and a wrong `build_options` (unit tests only).
+- Seen in Trio, not the harness: "Upload Glucose" turned off comes back on at LibreLoop's next reading, because Trio
+  copies the CGM driver's `shouldSyncToRemoteService` over it (`FetchGlucoseManager`, `PluginSource`).
 
 ## CI: one workflow per app and pump, and Combined e2e (2026-11-29): not yet run on GitHub
 The one `workflow_dispatch` workflow with an `app` and a `pump` input gained eight beside it, each with only its
@@ -444,8 +461,8 @@ app and the pump as inputs.
   the job declares for a caller, through `format()`), that `secrets: inherit` gives the job its four secrets, that the
   self-hosted runner takes a called job, and that the job's `concurrency` group, the only one (the eight set none),
   queues a second identical run. Then one TandemKit run with `pump_scenario`, and `e2e-comment.yml` on an earlier run.
-- What changes for whoever starts runs: nothing for a caller of e2e.yml (same file, same inputs, plus `pod_ref`, since `--nightscout` one input with `faketandem_ref`: `pump_ref`;
-  it is listed as "Combined e2e" now), except that `comment_on_run` and `comment_body` are no longer inputs there.
+- What changes for whoever starts runs: nothing for a caller of e2e.yml (same file, same inputs, plus `pod_ref`;
+  it is listed as "Combined e2e" now; since 2026-12-29 some of them are keys of `build_options`, below), except that `comment_on_run` and `comment_body` are no longer inputs there.
   Runs started through one of the eight show their job as "e2e / e2e". A blank PR-or-branch input in one of the eight
   is the branch for the pump where the app's base branch is not it (`REF_DEFAULTS` in `ci/workflows.py`):
   `feat/tandem` in Trio e2e (TandemKit), `feat/tandem-next-dev` in Loop e2e (TandemKit) (both read on 2026-11-29:
