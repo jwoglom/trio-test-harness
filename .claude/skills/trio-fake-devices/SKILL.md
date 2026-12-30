@@ -1,6 +1,6 @@
 ---
 name: trio-fake-devices
-description: Configure Trio's fake devices — the Glucose Simulator CGM and the Pump Simulator, a Tandem Mobi emulated by faketandem, an Omnipod DASH / Omnipod 5 emulated by pod, or a FreeStyle Libre 3 emulated by libre3sim — on the simulator or the phone via the home-screen "Add CGM" / "Add pump" shortcuts, and verify readings appear. Use when asked to add a fake CGM/pump, set up simulators in Trio, test the Tandem pump's setup or driver (TandemKit) or the Omnipod's (OmnipodKit: pairing, pod changes, faults, alerts) without a pump, or when a test needs glucose data and a pump.
+description: Configure Trio's fake devices — the Glucose Simulator CGM and the Pump Simulator, a Tandem Mobi emulated by faketandem, an Omnipod DASH / Omnipod 5 emulated by pod, or a FreeStyle Libre 3 (libre3sim) or Dexcom G7 (g7sim) emulated as the CGM — on the simulator or the phone via the home-screen "Add CGM" / "Add pump" shortcuts, and verify readings appear. Use when asked to add a fake CGM/pump, set up simulators in Trio, test the Tandem pump's setup or driver (TandemKit) or the Omnipod's (OmnipodKit: pairing, pod changes, faults, alerts) without a pump, or when a test needs glucose data and a pump.
 ---
 
 # trio-fake-devices
@@ -110,6 +110,20 @@ not a pod. README "FreeStyle Libre 3 on libre3sim" has the details, `ci/agent-li
   so a new value takes up to 6 minutes to show in Trio.
 - By hand: `th libre3 start`, `th launch --preseed-onboarding`, `th flow add-libre3`, `th flow add-pump-sim`; `th libre3 stop`.
 - Restart the app only with `th launch`. Started from its icon it never finds the sensor.
+
+## Dexcom G7 on g7sim (simulator, Trio)
+
+For G7SensorKit (pairing with a code, backfill, lost bonds, failed or expired sensors), the CGM can be a Dexcom G7 emulated
+by LoopKit/g7sim: `trio-test-e2e --mode simulator --cgm g7` (or `trio-test-ci … --cgm g7`), with the Pump Simulator or
+faketandem but not a pod. README "Dexcom G7 on g7sim" has the details, `ci/agent-g7.md` every command and the pairing.
+- The smoke stage pairs it (`th flow add-g7`). Check with `th g7 status`: paired, and the last reading the app collected.
+- A reading every 5 minutes, for which the app connects some seconds: "disconnected" in between is normal, and whatever you
+  change shows at the next reading.
+- `th g7 readings` lists the sensor's readings and how the app got each (live, backfill, not): compare with Trio's store.
+- `th g7 glucose 180`, `out-of-range 12`, `state warmup|noise|issue|…|ok`, `terminate`, `forget`, `bond …`, `new`, `log`.
+- After `new`, "Scan Applicator" does not find the sensor: "Enter Code by Hand", with the code `th g7 status` shows.
+- By hand: `th g7 start`, `th launch --preseed-onboarding`, `th flow add-g7`, `th flow add-pump-sim`; `th g7 stop`.
+- Restart the app only with `th launch`. Started from its icon, G7SensorKit only acts out the pairing.
 
 ## Nightscout (simulator, Trio)
 

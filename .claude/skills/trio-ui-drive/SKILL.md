@@ -71,6 +71,9 @@ The phone driver cannot kill or launch by bundle id: use the App Switcher / Spot
 - **FreeStyle Libre 3 on libre3sim** (`--cgm libre3`): the CGM picker's row is **FreeStyle Libre 3 / 3+** under Abbott
   (`devicePickerItem-LibreLoopCGMManager`); then Next, Start pairing, Done. `th flow add-libre3` walks it. The sensor's
   side: `th libre3 status|glucose|disconnect|out-of-range|terminate|new|log`. Relaunch only with `th launch`.
+- **Dexcom G7 on g7sim** (`--cgm g7`): the CGM picker's row is **Dexcom G7 / ONE+ / Stelo** under Dexcom
+  (`devicePickerItem-G7CGMManager`); then Pair Sensor; Sensor Is On, Continue; Scan Applicator (or Enter Code by Hand);
+  Continue; Not Now (Dexcom Share). `th flow add-g7` walks it. The sensor's side: `th g7 status|readings|glucose|…|log`.
 - **TandemKit feature flags** (Control-IQ Support is off by default): Settings ▸ Devices ▸ Insulin Pump ▸ Tandem Mobi ▸
   View Debug Options ▸ Feature Flags. While every flag is at its default the screen shows only the pump image and "No
   feature flags changed."; a triple tap on the image lists them. `th flow tandem-feature-flag controlIQSupport` goes there
