@@ -236,7 +236,7 @@ def stage_launch(args, bi, run):
         from . import cgmsim
         from . import pod as P
         for M in map(cgmsim.module, cgmsim.KINDS):
-            if M.KIND != args.cgm and M.record():
+            if M.KIND != getattr(args, "cgm", None) and M.record():
                 # as for a pod below: its record makes every launch inject ImpossiBLE. Before a pod, which needs it gone
                 M.stop()
                 log(f"stopped the {M.SIM} an earlier run left: this run's CGM is not a {M.NAME}")
@@ -585,6 +585,9 @@ def stage_smoke(args, drv, run, bi=None, problems: list[dict] | None = None):
         except Exception as e:  # noqa: BLE001
             setup_problem(run, drv, problems, f"adding the {name}", e)
             try:
+                if add is add_cgm and getattr(args, "cgm", None) == "g7" and bi:
+                    drv.launch(bi.bundle_id)        # G7SensorKit's setup stays in front, over the way to the pump
+                    time.sleep(5)
                 F.back_to_home(drv)
             except Exception as back:  # noqa: BLE001
                 log(f"could not get back to the home screen: {back}")

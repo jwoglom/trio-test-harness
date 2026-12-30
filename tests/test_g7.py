@@ -345,39 +345,75 @@ class Setup(unittest.TestCase):
             self.assertIn(note, S.smoke_note(d))
 
 
-class Pairing(unittest.TestCase):
-    def pair(self, drv, code=None):
-        drv.type_text = lambda text: drv.tap_text(f"typed {text}")
-        with mock.patch.object(T, "_open_cgm_picker"), mock.patch.object(T, "_tap_picker_row") as row, \
-                mock.patch.object(T, "step"), mock.patch.object(time, "sleep"):
-            T._add_g7_once(drv, None, False, code)
-        row.assert_called_once_with(drv, "devicePickerItem-G7CGMManager")
+class Stack(Screens):
+    """The app as WebDriverAgent shows it: the screens gone through stay in the tree, behind the one in front."""
 
-    START = (["Dexcom G7", "Use with the Dexcom App Instead", "Pair Sensor"], ["Apply the Sensor", "Sensor Is On, Continue"],
+    def __init__(self, *screens):
+        super().__init__(*(sum(screens[:n + 1], []) for n in range(len(screens) - 1)), screens[-1])
+
+    def type_text(self, text):
+        self.tap_text(f"typed {text}")
+
+
+class Pairing(unittest.TestCase):
+    START = (["Dexcom G7", "Use with the Dexcom App Instead", "Pair Sensor"],
+             ["New Sensor", "Apply the Sensor", "How to Apply a Sensor", "Sensor Is On, Continue"],
              ["Scan the Applicator", "Scan Applicator", "Enter Code by Hand"])
     END = (["Sensor Paired", "Continue"], ["Dexcom Share", "Sign In", "Not Now"], ["Main"])
 
+    def pair(self, drv, code=None):
+        clock = iter(range(0, 100000, 2))
+        with mock.patch.object(T, "step"), mock.patch.object(time, "sleep"), \
+                mock.patch.object(time, "time", side_effect=lambda: 1e6 + next(clock)):
+            T.pair_g7(drv, None, code)
+
     def test_g7sensorkits_screens(self):
-        drv = Screens(*self.START, *self.END)
+        drv = Stack(*self.START, *self.END)
         self.pair(drv)
         self.assertEqual(drv.taps, ["Pair Sensor", "Sensor Is On, Continue", "Scan Applicator", "Continue", "Not Now"])
 
     def test_a_code_typed_by_hand(self):
-        drv = Screens(*self.START, ["Enter the 4-digit pairing code printed on the sensor applicator.", "Continue"], *self.END)
+        drv = Stack(*self.START, ["Enter the 4-digit pairing code printed on the sensor applicator.", "Continue"], *self.END)
         self.pair(drv, code="9876")
         self.assertEqual(drv.taps[2:], ["Enter Code by Hand", "typed 9876", "Continue", "Not Now"])
 
+    def test_nothing_is_tapped_while_it_pairs(self):
+        drv = Stack(*self.START, ["Searching for sensor", "If iOS asks to pair with the sensor, tap Pair.", "Cancel"], ["x"])
+        with self.assertRaisesRegex(HarnessError, "did not finish"):
+            self.pair(drv)
+        self.assertEqual(len(drv.taps), 3)
+
+    def test_a_replacements_setup_ends_with_done(self):
+        drv = Stack(["Sensor Paired", "Done"], ["Main"])
+        self.pair(drv)
+        self.assertEqual(drv.taps, ["Done"])
+
     def test_a_failed_pairing_reports_what_the_screen_says(self):
-        drv = Screens(["The sensor did not accept that code. Check it.", "Try Again", "Change Code"])
+        drv = Stack(*self.START, ["The sensor did not accept that code. Check it.", "Try Again", "Change Code"], ["x"])
         with self.assertRaisesRegex(HarnessError, "did not accept that code"):
             self.pair(drv)
 
+    def add(self, pair, wait=None, screen=("Try Again",)):
+        status = {"slots": {}, "code": "1234", "serial": 1, "glucoseMode": {}}
+        drv = Screens(list(screen), ["Searching"])
+        with mock.patch.object(T, "_open_cgm_picker"), mock.patch.object(T, "_tap_picker_row") as row, \
+                mock.patch.object(T, "pair_g7", side_effect=pair) as pair_g7, mock.patch.object(T, "step"), \
+                mock.patch.object(T, "reset_to_home", return_value=True), mock.patch.object(time, "sleep"), \
+                mock.patch.object(G, "status", return_value=status), \
+                mock.patch.object(G, "wait_until_connected", return_value=wait):
+            try:
+                return T.add_g7(drv), drv, pair_g7
+            finally:
+                row.assert_called_once_with(drv, "devicePickerItem-G7CGMManager")
+
+    def test_a_failed_pairing_is_tried_again_where_it_stopped(self):
+        got, drv, pair = self.add([HarnessError("no"), None], wait={"ok": 1})
+        self.assertEqual((got, drv.taps, pair.call_count), ({"ok": 1}, ["Try Again"], 2))
+        self.assertEqual(pair.call_args.args[2], "1234")       # not the scan's sensor: its code is typed
+
     def test_the_sensor_is_the_judge(self):
-        status = {"slots": {}, "code": "4321", "serial": 1, "glucoseMode": {}}
-        with mock.patch.object(T, "_add_device"), mock.patch.object(G, "status", return_value=status), \
-                mock.patch.object(G, "wait_until_connected", return_value=None), \
-                self.assertRaisesRegex(HarnessError, "collected no reading"):
-            T.add_g7(None)
+        with self.assertRaisesRegex(HarnessError, "collected no reading"):
+            self.add([None])
 
 
 if __name__ == "__main__":
