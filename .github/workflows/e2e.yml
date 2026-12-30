@@ -59,6 +59,11 @@ on:
         description: "After launch, add the fake CGM and the Pump Simulator (with faketandem or a pod: the fake CGM, and pump_setup's part). Off: stop at the home screen"
         type: boolean
         default: true
+      cgm:
+        description: "CGM: simulator (the app's built-in one) or libre3 (an emulated FreeStyle Libre 3; Trio only, not with a pod; needs a LibreLoop with libre3sim support: Trio dev)"
+        type: choice
+        options: [simulator, libre3]
+        default: simulator
       pump:
         description: "Pump to test with: simulator (the app's built-in Pump Simulator), faketandem (an emulated Tandem Mobi; Debug builds only), or pod-dash / pod-o5 (an emulated Omnipod DASH / Omnipod 5 pod; needs an OmnipodKit with ImpossiBLE support: Trio dev, LoopWorkspace next-dev)"
         type: choice
@@ -168,6 +173,10 @@ on:
         description: "After launch, add the fake CGM and the pump (the Pump Simulator; with faketandem or a pod, pump_setup's part). Off: stop at the home screen"
         type: boolean
         default: true
+      cgm:
+        description: "CGM: simulator (the app's built-in one) or libre3 (an emulated FreeStyle Libre 3; Trio only, not with a pod)"
+        type: string
+        default: simulator
       pump_setup:
         description: "faketandem or a pod: preseed (the agent starts with the pump already paired: seeded for faketandem, paired through the app's setup by the smoke stage for a pod) or walk (the agent pairs it in the app)"
         type: string
@@ -236,7 +245,7 @@ permissions:
 # One run at a time of the same test, however it was started: here, or through an app's and pump's workflow, whose
 # inputs these are too (those workflows set no group of their own, so there is one level, and nothing to wait on itself).
 concurrency:
-  group: e2e-${{ inputs.app }}-${{ inputs.trio }}-${{ inputs.submodules }}-${{ inputs.pump }}-${{ inputs.pump_setup }}
+  group: e2e-${{ inputs.app }}-${{ inputs.trio }}-${{ inputs.submodules }}-${{ inputs.pump }}-${{ inputs.pump_setup }}-${{ inputs.cgm }}
   cancel-in-progress: false
 
 jobs:
@@ -257,6 +266,7 @@ jobs:
       IN_SKIP_ONBOARDING: ${{ inputs.skip_onboarding }}
       IN_SMOKE: ${{ inputs.smoke }}
       IN_DEVICES: ${{ inputs.devices || 'phone' }}
+      IN_CGM: ${{ inputs.cgm || 'simulator' }}
       IN_PUMP: ${{ inputs.pump || 'simulator' }}
       IN_PUMP_SETUP: ${{ inputs.pump_setup || 'preseed' }}
       IN_PUMP_SCENARIO: ${{ inputs.pump_scenario }}
@@ -306,9 +316,9 @@ jobs:
           uv pip install --quiet --python .venv/bin/python -r requirements.txt
 
       # faketandem (TH_FAKETANDEM_REF) and pod (TH_POD_REF) are built from source with Go; pod-o5's registration data
-      # is generated with it too.
+      # is generated with it too. libre3sim (TH_LIBRE3SIM_REF) as well.
       - name: Set up Go
-        if: inputs.pump == 'faketandem' || startsWith(inputs.pump, 'pod-')
+        if: inputs.pump == 'faketandem' || startsWith(inputs.pump, 'pod-') || inputs.cgm == 'libre3'
         uses: actions/setup-go@v5
         with:
           go-version: stable
@@ -344,6 +354,7 @@ jobs:
             args+=(--pump "$IN_PUMP" --pump-setup "$IN_PUMP_SETUP")
             [ -z "$IN_POD_REF" ] || args+=(--pod-ref "$IN_POD_REF")
           fi
+          if [ "$IN_CGM" != simulator ]; then args+=(--cgm "$IN_CGM"); fi
           # The runner's bash has -e; keep going so the run dir is recorded even when the run fails.
           rc=0
           ./trio-test-e2e "${args[@]}" || rc=$?
@@ -375,6 +386,9 @@ jobs:
           set -euo pipefail
           if [ "$IN_APP" = loop ]; then cgm="CGM Simulator" prompt_file=ci/agent-prompt-loop.md
           else cgm="Glucose Simulator" prompt_file=ci/agent-prompt.md; fi
+          if [ "$IN_CGM" = libre3 ]; then
+            cgm=$(RUN_DIR="$RUN_DIR" .venv/bin/python -c 'import os; from harness import libre3; print(libre3.smoke_note(os.environ["RUN_DIR"]))' || echo "FreeStyle Libre 3 on libre3sim")
+          fi
           # The prompt of one agent pass. With several pump scenarios (harness/rounds.py) each pass gets its own: the
           # round's pump setup, its faketandem notes, what preparing it left undone, and which round it is.
           build_prompt() {
@@ -397,6 +411,8 @@ jobs:
             extra="$extra$(RUN_DIR="$RUN_DIR" .venv/bin/python -c 'import os; from harness import faketandem; print(faketandem.agent_notes(os.environ["RUN_DIR"]))' || echo "::warning::the faketandem notes failed" >&2)"
             # the simulated pod: what it is, its commands, how to pair one (ci/agent-pod*.md)
             extra="$extra$(RUN_DIR="$RUN_DIR" .venv/bin/python -c 'import os; from harness import pod; print(pod.agent_notes(os.environ["RUN_DIR"]))' || echo "::warning::the pod notes failed" >&2)"
+            # the simulated FreeStyle Libre 3 (ci/agent-libre3.md)
+            extra="$extra$(RUN_DIR="$RUN_DIR" .venv/bin/python -c 'import os; from harness import libre3; print(libre3.agent_notes(os.environ["RUN_DIR"]))' || echo "::warning::the libre3 notes failed" >&2)"
             # which pump scenario this pass tests, of several (harness/rounds.py)
             extra="$extra$(RUN_DIR="$RUN_DIR" .venv/bin/python -c 'import os; from harness import rounds; print(rounds.agent_notes(os.environ["RUN_DIR"]))' || echo "::warning::the rounds notes failed" >&2)"
             # what trio-test-e2e's setup left undone after the launch (harness/pipeline.py setup_notes)
@@ -516,6 +532,15 @@ jobs:
         run: |
           if [ -n "$RUN_DIR" ]; then ./trio-test-harness pod stop --save --run "$RUN_DIR"
           else ./trio-test-harness pod stop; fi
+
+      # The simulated Libre 3's side of the run (its status and log) goes into the run directory.
+      - name: Stop libre3sim
+        if: always() && inputs.cgm == 'libre3'
+        env:
+          RUN_DIR: ${{ steps.e2e.outputs.run_dir }}
+        run: |
+          if [ -n "$RUN_DIR" ]; then ./trio-test-harness libre3 stop --save --run "$RUN_DIR"
+          else ./trio-test-harness libre3 stop; fi
 
       # A separate Claude pass, with no memory of the test session, reads the whole run (PR, steps, notes, the
       # tester's findings), looks at the screenshots and picks only the relevant ones; report.html and the PR

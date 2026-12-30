@@ -445,6 +445,11 @@ def cmd_pod(args):
     return podcli.run(args, run_of=_run)
 
 
+def cmd_libre3(args):
+    from . import libre3cli
+    return libre3cli.run(args, run_of=_run)
+
+
 def _kv_pairs(items: list[str] | None, what: str) -> dict:
     """KEY=VALUE options into a dict; KEY= (empty) removes the key."""
     out = {}
@@ -1485,6 +1490,11 @@ def cmd_flow(args):
         status = OP.add_pod(drv, r, F, mode, timeout=args.timeout)
         for line in P.summary(status):
             print(line)
+    elif args.sub == "add-libre3":
+        from . import libre3 as L
+        if not hasattr(F, "add_libre3"):
+            raise HarnessError(f"flow add-libre3 is for Trio; {F.NAME}'s screens are not driven yet")
+        print("\n".join(L.summary(F.add_libre3(drv, r))))
     elif args.sub in ("tandem-feature-flags", "tandem-feature-flag"):
         from .flows import tandemkit as TK
         if not args.here:
@@ -1881,6 +1891,11 @@ def build_parser() -> argparse.ArgumentParser:
     from . import podcli as PDC
     PDC.add_parsers(pd.add_subparsers(dest="sub", required=True))
     pd.set_defaults(fn=cmd_pod)
+    l3 = sp.add_parser("libre3", help="the FreeStyle Libre 3 emulator a --cgm libre3 run reads from (LoopKit/libre3sim): "
+                                      "start/stop it, set its glucose, make it disconnect or end (harness/libre3.py)")
+    from . import libre3cli as L3C
+    L3C.add_parsers(l3.add_subparsers(dest="sub", required=True))
+    l3.set_defaults(fn=cmd_libre3)
 
     fi = sp.add_parser("faceid", help="simulator Face ID: enroll a face (trio-test-e2e does at launch), then answer an "
                                       "app's Face ID prompt (a bolus) with match or nomatch")
@@ -2152,6 +2167,9 @@ def build_parser() -> argparse.ArgumentParser:
     fl = sp.add_parser("flow", help="the app's UI flows (harness/flows/trio.py, loop.py)"); fls = fl.add_subparsers(dest="sub", required=True)
     for name in ("onboarding-walk", "add-cgm-sim", "add-pump-sim", "back-home", "dismiss", "settle", "at-home"):
         x = fls.add_parser(name); x.add_argument("--run")
+    x = fls.add_parser("add-libre3", help="pair the simulated Libre 3 (`th libre3 start`) in Trio: Add CGM ▸ FreeStyle "
+                                          "Libre 3 / 3+, its pairing screens, until the sensor is connected")
+    x.add_argument("--run")
     x = fls.add_parser("add-pod", help="pair the simulated pod (`th pod start`) in the app: Add pump ▸ Omnipod, its "
                                        "setup screens, Pair Pod, priming, the cannula, until the pod is running")
     x.add_argument("--run")

@@ -338,6 +338,12 @@ class Manager:
             raise ValueError("pump: faketandem runs on the simulator, in a Debug build")
         if pump.startswith("pod-") and target != "simulator":
             raise ValueError("pump: the pod emulator runs on the simulator")
+        cgm = text("cgm") or "simulator"
+        from .pipeline import CGMS
+        if cgm not in CGMS:
+            raise ValueError(f"cgm: {', '.join(CGMS)}")
+        if cgm == "libre3" and (target != "simulator" or app != "trio" or pump.startswith("pod-")):
+            raise ValueError("cgm: libre3 runs with Trio on the simulator, and not with a pod")
         pump_scenario, faketandem_ref = text("pump_scenario", 200), text("faketandem_ref", 100)
         pod_ref = text("pod_ref", 100)
         if pod_ref and not re.fullmatch(r"[\w./-]+", pod_ref):
@@ -369,7 +375,7 @@ class Manager:
                 "sim_device": text("sim_device", 100), "sim_runtime": text("sim_runtime", 100),
                 "devices": devices, "watch_model": text("watch_model", 100),
                 "pump": pump, "pump_setup": pump_setup, "pump_scenario": pump_scenario, "faketandem_ref": faketandem_ref,
-                "pod_ref": pod_ref}
+                "pod_ref": pod_ref, "cgm": cgm}
 
     # --- running ---
 
@@ -408,6 +414,8 @@ def _sims(inp: dict) -> list[str]:
     seeded or walked and a pod is paired or left (`_pairs_pod`), so neither comes with the Pump Simulator."""
     old = inp.get("smoke", True)
     cgm = "CGM Simulator" if inp.get("app") == "loop" else "Glucose Simulator"
+    if inp.get("cgm") == "libre3":
+        cgm = "FreeStyle Libre 3"
     emulated = (inp.get("pump") or "simulator") != "simulator"
     return [n for n, k in ((cgm, "cgm_sim"), ("Pump Simulator", "pump_sim"))
             if inp.get(k, old) and not (emulated and k == "pump_sim")]
@@ -447,6 +455,7 @@ def run_job(job: Job) -> None:
     elif (inp.get("pump") or "").startswith("pod-"):
         cmd += ["--pump", inp["pump"], "--pump-setup", inp.get("pump_setup") or "preseed"]
         cmd += ["--pod-ref", inp["pod_ref"]] if inp.get("pod_ref") else []
+    cmd += ["--cgm", inp["cgm"]] if inp.get("cgm") == "libre3" else []
     rc, out = job.sh(cmd, env)
     # The pipeline prints its run directory at the end ("run: <dir>"); runs/.current may belong to another session.
     m = re.findall(r"^run:\s+(/\S.*)$", out, re.M)
@@ -482,8 +491,10 @@ def run_job(job: Job) -> None:
         def build_prompt() -> str:
             """One agent pass's prompt; with several pump scenarios each pass's names its round and that round's
             pump setup (harness/rounds.py)."""
-            smoke_note = f", with the {' and '.join(sims)} configured" if sims else ""
-            more = focus
+            from . import libre3
+            names = [libre3.smoke_note(rd) if n == libre3.NAME else n for n in sims]
+            smoke_note = f", with the {' and '.join(names)} configured" if sims else ""
+            more = focus + libre3.agent_notes(rd)      # empty but for a --cgm libre3 run
             if inp.get("pump") == "faketandem":
                 from . import faketandem
                 setup = (read_json(rd / "run.json", {}).get("pump") or {}).get("setup") or inp.get("pump_setup")
@@ -599,6 +610,8 @@ def run_job(job: Job) -> None:
     elif (inp.get("pump") or "").startswith("pod-"):
         # the pod's side of the run (status, log) into the run, as in CI
         job.sh(["./trio-test-harness", "pod", "stop", *(["--save", "--run", str(rd)] if rd else [])], env)
+    if inp.get("cgm") == "libre3":
+        job.sh(["./trio-test-harness", "libre3", "stop", *(["--save", "--run", str(rd)] if rd else [])], env)
 
     # --- highlights: a separate pass with no memory of the session picks the relevant screenshots ---
     # Without an agent nothing was tested beyond launch/setup, so there is nothing to pick (the comment has no shots).

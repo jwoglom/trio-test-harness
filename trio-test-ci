@@ -75,6 +75,9 @@ def parse_args(argv=None) -> argparse.Namespace:
                    help="build configuration (default Debug; with --pump faketandem only Debug exists)")
     p.add_argument("--walk-onboarding", action="store_true", help="tap through onboarding instead of skipping it")
     p.add_argument("--no-smoke", action="store_true", help="do not configure the simulated CGM + Pump Simulator")
+    p.add_argument("--cgm", choices=["simulator", "libre3"],
+                   help="simulator (default: the app's built-in one) or libre3 (Trio, not with a pod: a FreeStyle Libre 3 "
+                        "emulated by LoopKit/libre3sim, paired through the app's screens)")
     p.add_argument("--pump", choices=list(PUMP_WORKFLOWS),
                    help="which workflow: simulator (default; the Pump Simulator), faketandem (\"TandemKit\": a Tandem Mobi "
                         "emulator, with TandemKit built on its virtual pump), pod-dash or pod-o5 (\"DASH\", \"O5\": an "
@@ -138,6 +141,7 @@ def workflow_fields(a: argparse.Namespace) -> dict[str, str]:
     only("--pump-scenario", a.pump_scenario, tandem, "--pump faketandem")
     only("--faketandem-ref", a.faketandem_ref, tandem, "--pump faketandem")
     only("--pod-ref", a.pod_ref, pod, "--pump pod-dash or pod-o5")
+    only("--cgm libre3", a.cgm == "libre3", app == "trio" and not pod, "--app trio with --pump simulator or faketandem")
     if tandem and a.configuration == "Release":
         sys.exit("trio-test-ci: --pump faketandem builds Debug only (TandemKit's virtual pump is not in a Release build)")
     combined = getattr(a, "combined", False)
@@ -162,6 +166,8 @@ def workflow_fields(a: argparse.Namespace) -> dict[str, str]:
         f["skip_onboarding"] = "false"
     if a.no_smoke:
         f["smoke"] = "false"
+    if a.cgm and (combined or (app == "trio" and not pod)):
+        f["cgm"] = a.cgm
     if a.pump_setup:
         f["pump_setup"] = a.pump_setup
     if a.pump_scenario and "," in a.pump_scenario:

@@ -76,6 +76,13 @@ DEFAULTS = {
     "TH_POD_SOCKET": "",              # the Unix socket the pod serves; blank = /tmp/impossible.sock, the one ImpossiBLE uses
     "TH_POD_O5DATA": "",              # an O5Data.swift to build into OmnipodKit for pod-o5 instead of generating one
     "TH_POD_ASSUME_SUPPORTED": "",    # 1: build for a pod although the checkout's OmnipodKit shows no ImpossiBLE support
+    "TH_LIBRE3SIM_REPO": "LoopKit/libre3sim",     # --cgm libre3: the FreeStyle Libre 3 emulator, built with Go from here
+    # its commit, pinned (libre3sim has no releases); a branch or tag works too
+    "TH_LIBRE3SIM_REF": "4f0d4e56dc6df3523990dbbd8d4f03c90f8b74fa",
+    "TH_LIBRE3SIM_DIR": "",           # a local libre3sim checkout to build instead
+    "TH_LIBRE3SIM_BIN": "",           # a libre3sim binary to run instead of building one
+    "TH_LIBRE3SIM_SOCKET": "",        # the Unix socket it serves; blank = one of this checkout's own
+    "TH_LIBRE3_ASSUME_SUPPORTED": "", # 1: build for it although the checkout's LibreLoop shows no libre3sim support
     "TH_G7SIM_REPO": "LoopKit/g7sim", # where ImpossiBLE's pin and patches come from (simulator/build-impossible.sh)
     "TH_G7SIM_REF": "main",
     "TH_IMPOSSIBLE_DYLIB": "",        # a libImpossiBLE.dylib (iOS Simulator) to inject instead of building one

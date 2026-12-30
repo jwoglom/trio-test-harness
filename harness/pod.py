@@ -155,11 +155,17 @@ def impossible_dylib() -> Path:
         raise HarnessError("ImpossiBLE's library is built with Xcode's clang for the iOS Simulator; this is not a Mac "
                            "(set TH_IMPOSSIBLE_DYLIB, or `th pod start --no-library` for a pod alone)")
     g7 = _checkout("g7sim-src", CONFIG.get("TH_G7SIM_REPO") or "LoopKit/g7sim", CONFIG.get("TH_G7SIM_REF") or "main")
-    script = g7 / "simulator" / "build-impossible.sh"
+    return build_impossible(g7, "g7sim", CONFIG.build_dir / "impossible")
+
+
+def build_impossible(tree: Path, name: str, out_dir: Path) -> Path:
+    """The library as the emulator in `tree` (g7sim, or libre3sim: harness/libre3.py) builds it: the ImpossiBLE commit
+    its simulator/build-impossible.sh pins, with its simulator/impossible-patches. `out_dir` holds that one library."""
+    script = tree / "simulator" / "build-impossible.sh"
     repo, commit = impossible_pin(script.read_text() if script.is_file() else "")
-    patches = sorted((g7 / "simulator" / "impossible-patches").glob("*.patch"))
+    patches = sorted((tree / "simulator" / "impossible-patches").glob("*.patch"))
     digest = hashlib.sha256((repo + commit).encode() + b"".join(p.read_bytes() for p in patches)).hexdigest()[:12]
-    out = CONFIG.build_dir / "impossible" / f"libImpossiBLE-{digest}.dylib"
+    out = out_dir / f"libImpossiBLE-{digest}.dylib"
     if out.exists():
         return out
     src = CONFIG.build_dir / "impossible-src"
@@ -175,7 +181,7 @@ def impossible_dylib() -> Path:
         _git(["apply", str(p)], src)
     lib = src / "Sources" / "ImpossiBLE"
     from . import xcode
-    log(f"building ImpossiBLE {commit} with {len(patches)} of g7sim's patches -> {out}")
+    log(f"building ImpossiBLE {commit} with {len(patches)} of {name}'s patches -> {out}")
     out.parent.mkdir(parents=True, exist_ok=True)
     cmd = ["xcrun", "--sdk", "iphonesimulator", "clang", "-dynamiclib", "-fobjc-arc", "-fmodules",
            "-mios-simulator-version-min=15.0", "-arch", "arm64", "-arch", "x86_64",
@@ -419,6 +425,10 @@ def start(*, mode: str = "dash", fresh: bool = True, ref: str | None = None, lib
     dylib = None
     if library:
         dylib = Path(reuse["dylib"]) if reuse.get("dylib") and Path(reuse["dylib"]).exists() else impossible_dylib()
+    from . import libre3
+    if libre3.record():
+        raise HarnessError("libre3sim is set up in this checkout, and an app can reach one ImpossiBLE provider only: "
+                           "`th libre3 stop` first")
     stop()     # only now: a start that cannot go ahead leaves the running pod alone
     sock = socket_path()
     if _socket_served(sock):
@@ -530,14 +540,14 @@ def restarts(lines: list[str] | None = None) -> tuple[int, int]:
 
 # ---------------- the API -----------------
 
-def _http(base: str, method: str, path: str, body=None, timeout: float = 30):
+def _http(base: str, method: str, path: str, body=None, timeout: float = 30, name: str = "pod"):
     import requests
     try:
         r = requests.request(method, base + path, json=body, timeout=timeout)
     except requests.RequestException as e:
-        raise HarnessError(f"pod {method} {path}: {e}") from e
+        raise HarnessError(f"{name} {method} {path}: {e}") from e
     if r.status_code >= 400:
-        raise HarnessError(f"pod {method} {path} -> {r.status_code}: {r.text.strip()[:500]}")
+        raise HarnessError(f"{name} {method} {path} -> {r.status_code}: {r.text.strip()[:500]}")
     if not r.content:
         return None
     try:
@@ -570,18 +580,23 @@ def pod_new(target: str, mode: str | None = None) -> dict:
     return start(mode=mode or state.get("mode") or "dash", fresh=True, reuse=state, library=bool(state.get("dylib")))
 
 
-def _remote(method: str, *args):
-    """`method` here, or in the sim daemon when one runs: the agent's sandbox can reach only its socket."""
+def remote(functions: dict, command: str, method: str, *args):
+    """`functions[method]` (a module's REMOTE one) here, or in the sim daemon when one runs: the agent's sandbox can
+    reach only its socket. `command` is the `th` command it serves, for the message about an older daemon."""
     from . import daemon as Dm
     if Dm.is_running("sim"):
         try:
             return Dm.RemoteDriver("sim", timeout=180)._call(method, *args)
         except HarnessError as e:
             if method in str(e) and "AttributeError" in str(e):
-                raise HarnessError("the running sim daemon predates `th pod`; restart it: "
+                raise HarnessError(f"the running sim daemon predates `{command}`; restart it: "
                                    "th --target sim daemon stop, then daemon start") from None
             raise
-    return globals()[method]("sim", *args)
+    return functions[method]("sim", *args)
+
+
+def _remote(method: str, *args):
+    return remote(globals(), "th pod", method, *args)
 
 
 def api(method: str, path: str, body=None):

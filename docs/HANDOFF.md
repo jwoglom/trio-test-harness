@@ -331,6 +331,25 @@ until merged: pass `--faketandem-ref` until then).
   gained `alert|alarm|malfunction|reminder|cgmalert raise|clear` and `cartridge ready|insert` (faketandem's alerts and
   cartridge-change API), with cookbook entries for them, the refusals and `connection.subscribed`. Stub faketandem only.
 
+## FreeStyle Libre 3 on libre3sim (`--cgm libre3`, 2026-12-29): verified in CI on Trio
+Trio's LibreLoop against LoopKit/libre3sim through ImpossiBLE injected at launch (README "FreeStyle Libre 3 on libre3sim";
+`harness/libre3.py`, `harness/libre3cli.py`, `add_libre3` in `harness/flows/trio.py`, `ci/agent-libre3.md`). ImpossiBLE is
+built with libre3sim's own pin and 7 patches, not g7sim's 14, so that `IMPOSSIBLE_SOCKET` can name a socket per checkout.
+- Verified on the simulator (Xcode 27.0), in Actions run 52594508908 (nightscout/Trio#1925, LibreLoop 4d7fdbb, libre3sim
+  4f0d4e5): the smoke stage pairs the sensor on the first attempt and Trio shows its glucose; the sensor sent 15 readings in
+  15 minutes, of which the agent counted 3 forwarded and 12 throttled in LibreLoop's log, and Trio stored the 3; `glucose
+  180` showed at the next forwarded reading, 5 minutes later; after `disconnect` the app was back in 0.1 s by itself and
+  readings went on. The sensor's log is in the run's `libre3/`. LibreLoop's lines are not kept in the artifact (`logs device
+  --save` keeps them, but LibreLoop also logs its made-up session keys there).
+- The default path (`--cgm simulator`) after these changes: Actions run 52601011763 on Trio `dev` fec2b9613b set up the
+  Glucose Simulator and the Pump Simulator as before, stored a new reading and ran an oref cycle; no libre3sim was started.
+- Not verified: `out-of-range`, `terminate`, `new` and `start --age 0` against the app (against libre3sim or a stub only);
+  the web UI's CGM option and `job run -f cgm=libre3`; `--pump faketandem` with it (allowed: TandemKit's virtual pump does
+  not use CoreBluetooth, and the LibreLoop Trio `feat/tandem` pins, dbe4f9c, has the libre3sim support);
+  `--devices phone+watch`; whether g7sim's later ImpossiBLE patches matter for a long session.
+- Not done: Loop (refused; LoopWorkspace `feat/tandem-closed-beta` has no LibreLoop, `dev` and `feat/tandem-next-dev` do, and
+  its setup would need an `add_libre3` in `harness/flows/loop.py`); the sensor beside a pod (one ImpossiBLE provider per app).
+
 ## Omnipod on the pod emulator (`--pump pod-dash|pod-o5`, 2026-11-29): nothing has run on a Mac yet
 The app's OmnipodKit against LoopKit/pod, an Omnipod DASH / Omnipod 5 emulator, through ImpossiBLE injected at launch
 (README "Omnipod on the pod emulator"; `harness/pod.py`, `harness/podcli.py`, `harness/flows/omnipod.py`,
