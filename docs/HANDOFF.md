@@ -420,6 +420,39 @@ input (the runs used "Trio e2e (simulator)" only).
 Seen in Trio `dev`, cause not looked for: `ZISUPLOADEDTONS` stays 0 for glucose after a successful upload, and every
 upload sends the last 24 hours again (288 readings). Carbs are marked. Keep it in mind when testing uploads.
 
+## Dexcom G7 on g7sim (`--cgm g7`, 2026-12-30): verified in CI on Trio
+Trio's G7SensorKit, in its direct mode, against LoopKit/g7sim through ImpossiBLE injected at launch (README "Dexcom G7 on
+g7sim"; `harness/g7.py`, `harness/g7cli.py`, `add_g7` in `harness/flows/trio.py`, `ci/agent-g7.md`). What it shares with
+the Libre 3 moved to `harness/cgmsim.py` and `harness/cgmcli.py`. A third choice of the input `cgm`; `g7sim_ref` is a key
+of `build_options` and sets `TH_G7CGM_REF`, not `TH_G7SIM_REF`, which stays the source of a pod's ImpossiBLE.
+- Run 52677844617, Trio `dev` 2bf8e9bc31, g7sim e3eddfd: key exchange, authentication and bond in g7sim's log; 36 readings
+  backfilled at the pairing, then every one collected live as it was made; all 42 with a value in Trio's store with the
+  sensor's values (the agent's comparison). `glucose 210` showed at the next reading. After 11 minutes out of range the two
+  readings missed came by backfill. After a relaunch with `th launch` the app authenticated with the key it had, and after
+  `forget` it paired again by itself at the next reading. The smoke stage's pairing got stuck in this run and the agent
+  finished it: the accessibility tree keeps the screens behind the current one, so the first screen's button was tapped
+  for ever. Since then the flow goes by the screen in front.
+- Run 52687110135, the same with `--nightscout`: paired and connected unaided, the pairing in 20 s. The 33 readings with a
+  value from g7sim's list are the 33 entries Nightscout held at the end, with the same values, times within 2 s.
+- After the shared code moved: run 52677854294 (`--cgm libre3`) paired unaided, took a new glucose and reconnected; run
+  52680248560 (`--pump pod-dash`) ended with a running pod that delivered a 1 U bolus. There the smoke stage's pairing
+  stopped on a "stale element reference" from WebDriverAgent, and the agent finished it; `flow add-pod` was not changed.
+- Run 52687118467, a sensor change, setup unaided: `terminate` made Trio give the sensor up (critical "Sensor Failed" alert,
+  home and CGM settings say so); a `new` one paired through "Pair New Sensor" with its code typed, and its live readings
+  were stored; its history overlapped the first one's and left no duplicates; one `state warmup` reading was shown as such
+  and not stored, and readings went on after it. A `new --age 0` while the app held a healthy sensor was kept as its "Next
+  Sensor" until "Stop Current Sensor" (g7sim is one sensor: the old one is off the air by then).
+- By design, not bugs: G7SensorKit shows no trend arrow above 8 mg/dL a minute (a `glucose` step of more than 40), and
+  between `forget` and the next reading the app tries to connect every second.
+- Not verified: `--pump faketandem` with it (nightscout/Trio `feat/tandem` pins a G7SensorKit with the pairing, 1c6dfd5; jwoglom/Trio's an older one without it, which the check before the build refuses); the web
+  UI's option and `job run -f cgm=g7`; `g7sim_ref`; `bond` (unit tests and g7sim's answers only); 15-day sensors, ONE+ and
+  Stelo; the end of a lifetime by `new --age`; `--devices phone+watch` (g7sim takes a watch app for a second display).
+- Not done: Loop (refused: no `add_g7` in `harness/flows/loop.py`). **The next step is a sensor and a pod together**: g7sim's
+  `impossible-mux` serves one socket to the app and joins several providers behind it. It would take a stage that starts
+  it on the app's socket with the sensor's and the pod's behind, `launch_env` naming the mux's, one library for both
+  (g7sim's), and `cgmsim.refuse_other_provider` allowing the pair. `harness/patches/impossible-socket.patch` can go once
+  g7sim has such a patch of its own (`build_impossible` then leaves it out by itself).
+
 ## `build_options`, and `--cgm libre3` with `--nightscout` (2026-12-29)
 Both features need an input in Combined e2e, which had 24 of GitHub's 25. Its rarely changed settings (Xcode, simulator,
 watch size, the emulators' refs) are now one JSON object, `build_options` (`harness/buildoptions.py`, README "CI"), which

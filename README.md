@@ -303,7 +303,7 @@ Trio's CGM can be a Dexcom G7 emulated by [g7sim](https://github.com/LoopKit/g7s
 | | |
 |---|---|
 | Where | as the Libre 3: Trio on the simulator, with the Pump Simulator or `--pump faketandem`, not with a pod |
-| The app | needs a G7SensorKit that pairs over ImpossiBLE in the Simulator (`G7PairingService.swift`); Trio `dev` and `feat/tandem` pin one. Others only act out the pairing. A run checks the checkout before it builds (`TH_G7_ASSUME_SUPPORTED=1` skips the check) |
+| The app | needs a G7SensorKit that pairs over ImpossiBLE in the Simulator (`G7PairingService.swift`); nightscout/Trio's `dev` and `feat/tandem` pin one (jwoglom/Trio's `feat/tandem` an older one, without). Others only act out the pairing. A run checks the checkout before it builds (`TH_G7_ASSUME_SUPPORTED=1` skips the check) |
 | g7sim | built with Go from `TH_G7CGM_REPO` at `TH_G7CGM_REF`, a pinned commit, or `TH_G7CGM_DIR` / `TH_G7CGM_BIN`. One runs per checkout in the background (`runs/.tmp/g7.json`), on a socket of the checkout's own (`TH_G7CGM_SOCKET`) and a free loopback port. `TH_G7SIM_REPO` / `TH_G7SIM_REF` are a pod's: where its ImpossiBLE comes from |
 | ImpossiBLE | `build/impossible-g7sim/`, built as a pod's is, plus `harness/patches/impossible-socket.patch` (libre3sim's), which lets the launch name the socket |
 | The sensor | starts inserted 3 hours ago, so it has readings at once. Every 5 minutes it makes one and advertises, and the app connects for some seconds, collects it and is disconnected: "disconnected" between readings is normal. It keeps 24 hours of readings, from which the app backfills |

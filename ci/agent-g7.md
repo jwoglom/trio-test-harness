@@ -37,6 +37,8 @@ Things to know:
   it to the sensor. An app started any other way never finds it, and G7SensorKit then only pretends to pair.
 - The app's settings for the sensor warn that it is a simulated one. That is expected.
 - "Sensor Paired" on the screen is not proof. `g7 status` saying that the app collected a reading is.
+- `g7 new` takes the old sensor off the air. While the app still holds that one as healthy, it keeps a newly paired sensor
+  that is warming up as "Next Sensor"; "Stop Current Sensor" in the CGM's settings, or `g7 terminate` first, moves it on.
 - G7SensorKit shows no trend arrow when the glucose moves by more than 8 mg/dL a minute, as a `g7 glucose` step of more
   than 40 does. After `g7 forget`, `g7 log` has a failed connection a second until the next reading. Neither is a bug.
 - Leave the sensor's name and serial number out of your notes, as for any device.

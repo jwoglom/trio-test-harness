@@ -79,8 +79,8 @@ def check_source(src: Path, app_name: str = "the app") -> None:
         return
     what = (f"the G7SensorKit in {src} pairs with a stand-in in the Simulator (no {SUPPORT_TOKEN} in {SUPPORT_SOURCE})"
             if (Path(src) / "G7SensorKit" / "G7SensorKit").is_dir() else f"{src} has no G7SensorKit submodule")
-    raise HarnessError(f"--cgm g7: {what}, so {app_name} would never talk to the simulated sensor. Trio dev and "
-                       "feat/tandem pin a G7SensorKit that does: use such a branch or --submodule G7SensorKit@<branch>. "
+    raise HarnessError(f"--cgm g7: {what}, so {app_name} would never talk to the simulated sensor. nightscout/Trio's "
+                       "dev and feat/tandem pin a G7SensorKit that does: use such a branch or --submodule G7SensorKit@<branch>. "
                        "TH_G7_ASSUME_SUPPORTED=1 skips this check")
 
 
