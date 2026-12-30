@@ -393,6 +393,33 @@ script, and OmnipodKit at the commit Trio dev pins (loopandlearn/OmnipodKit 6fdf
   PumpManagerState and pod's state file to match: keys, sequence numbers, the pod's progress); g7sim as the CGM
   beside the pod (needs g7sim's `impossible-mux` on the socket); pump history scenarios (pod replays none).
 
+## Nightscout beside the simulator (`--nightscout`, 2026-12-29)
+Design and use: README "Nightscout beside the simulator". Run on GitHub Actions from the branch, Trio `dev` fec2b9613b,
+arm64 workers, each with the same four checks for its agent:
+- 52595958067: the four checks held, but the agent had to finish the set-up. A "Low Glucose Soon" banner took the tap at
+  the back button, and no profile was uploaded because a pre-seeded onboarding leaves the therapy settings unsaved.
+- 52602491045: past both of those, but the tap on "Allow Uploading to Nightscout" did nothing; the agent turned it on.
+- **52608489702: passed, with nothing done by hand.** The set-up needed three taps on "Upload": taps are lost for some
+  seconds after Trio connects (not known why), so the flow checks what each tap brought and repeats it. Entries,
+  device status and profile equal to Trio's; 20 g of carbs in both; under `fail --status 503` a reading missing from
+  Nightscout and the failure in Trio's log, and that reading there after `fail --clear`; Nightscout's page in Safari.
+- 52602495222: an ordinary run without `--nightscout`, unchanged: no Node.js set up, Trio not connected, none running.
+
+- 52613692173, a short run of the code after that: set-up unaided again (the switch took two taps), ending on the home
+  screen; `entries --count` 288, as in `status`. It did not repeat the carb and failure checks.
+
+What changed between those two: the flow goes back to the home screen (it stayed on Upload, since `trio.at_home` only looks
+for the tab bar), and `--count` of a list counts everything (it stopped at 20).
+
+Checked only on a Mac, without a simulator: `--refuse`, `--delay`, `--count` and `--for`, against the real Nightscout,
+and that a download and build into an empty cache works. **Not verified**: Trio's behaviour under `--refuse` and
+`--delay`; an x86_64 Mac (its mongod is pinned, never run); `--nightscout` together with faketandem, a pod, several pump
+scenarios or a watch; a walked onboarding; the web UI's job with the box ticked; the per-app workflows' `nightscout`
+input (the runs used "Trio e2e (simulator)" only) and Combined e2e's `pump_ref`.
+
+Seen in Trio `dev`, cause not looked for: `ZISUPLOADEDTONS` stays 0 for glucose after a successful upload, and every
+upload sends the last 24 hours again (288 readings). Carbs are marked. Keep it in mind when testing uploads.
+
 ## CI: one workflow per app and pump, and Combined e2e (2026-11-29): not yet run on GitHub
 The one `workflow_dispatch` workflow with an `app` and a `pump` input gained eight beside it, each with only its
 pump's inputs (README "CI"): Trio / Loop e2e (simulator | TandemKit | DASH | O5),
@@ -417,7 +444,7 @@ app and the pump as inputs.
   the job declares for a caller, through `format()`), that `secrets: inherit` gives the job its four secrets, that the
   self-hosted runner takes a called job, and that the job's `concurrency` group, the only one (the eight set none),
   queues a second identical run. Then one TandemKit run with `pump_scenario`, and `e2e-comment.yml` on an earlier run.
-- What changes for whoever starts runs: nothing for a caller of e2e.yml (same file, same inputs, plus `pod_ref`;
+- What changes for whoever starts runs: nothing for a caller of e2e.yml (same file, same inputs, plus `pod_ref`, since `--nightscout` one input with `faketandem_ref`: `pump_ref`;
   it is listed as "Combined e2e" now), except that `comment_on_run` and `comment_body` are no longer inputs there.
   Runs started through one of the eight show their job as "e2e / e2e". A blank PR-or-branch input in one of the eight
   is the branch for the pump where the app's base branch is not it (`REF_DEFAULTS` in `ci/workflows.py`):

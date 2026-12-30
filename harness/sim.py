@@ -194,6 +194,10 @@ class SimulatorDriver(Driver):
     def open_url(self, url: str) -> None:
         self._simctl(["openurl", self.udid, url])
 
+    def trust_root_cert(self, path: str | Path) -> None:
+        """Add a CA certificate to this simulator's trusted roots (its own store, not the Mac's keychain)."""
+        self._simctl(["keychain", self.udid, "add-root-cert", str(path)])
+
     def app_data_container(self, bundle_id: str) -> Path:
         return xcode.app_container(self.udid, bundle_id, "data")
 

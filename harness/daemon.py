@@ -24,6 +24,7 @@ from pathlib import Path
 from .appdebug import REMOTE as DEBUG_CALLS
 from .faketandem import REMOTE as FAKETANDEM_CALLS
 from .libre3 import REMOTE as LIBRE3_CALLS
+from .nightscout import REMOTE as NIGHTSCOUT_CALLS
 from .pod import REMOTE as POD_CALLS
 from .triodocs import REMOTE as DOCS_CALLS
 from .config import REPO_ROOT, daemon_socket
@@ -32,7 +33,7 @@ from .util import HarnessError, log
 
 SOCK_DIR = REPO_ROOT / "runs" / ".tmp"
 ALLOWED_PRIVATE = {"unlock", "is_dark", "status", "spotlight", "open_app_via_spotlight", "long_press", "power", "paste_text", "wake", "boot", "launch",
-                   "terminate", "install", "uninstall", "is_installed", "open_url", "app_data_container",
+                   "terminate", "install", "uninstall", "is_installed", "open_url", "trust_root_cert", "app_data_container",
                    "app_group_containers",
                    "defaults_write", "ensure_wda", "describe_point"}
 # Calls that act on the app. One that timed out may still have happened (a tap reached the app although its answer
@@ -214,6 +215,9 @@ def _serve_connection(conn, drv, target, _shutdown):
                     elif method in LIBRE3_CALLS:      # `th libre3`: the same
                         from . import libre3
                         resp = {"ok": True, "result": _encode(getattr(libre3, method)(target, *args, **kwargs))}
+                    elif method in NIGHTSCOUT_CALLS:  # `th nightscout`: TCP too
+                        from . import nightscout
+                        resp = {"ok": True, "result": _encode(getattr(nightscout, method)(target, *args, **kwargs))}
                     elif method == "shutdown":
                         f.write(b'{"ok": true, "result": "bye"}\n'); f.flush()
                         _shutdown()
