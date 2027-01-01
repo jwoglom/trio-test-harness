@@ -14,7 +14,8 @@ import sys
 from pathlib import Path
 
 ICON = {"passed": "✅", "failed": "❌", "partial": "⚠️", "running": "⏳"}
-VERDICTS = {"works": "✅ Works as expected", "broken": "❌ Not working as expected", "inconclusive": "🟡 Inconclusive"}
+VERDICTS = {"works": "✅ Works as expected", "partial": "🟡 Partly verified", "broken": "❌ Not working as expected",
+            "inconclusive": "⚠️ Inconclusive"}
 
 
 def environment_notes(meta: dict, steps: list[dict]) -> list[str]:
@@ -112,7 +113,10 @@ def main(argv=None) -> int:
     if hl_path.exists():
         try:
             hl = json.loads(hl_path.read_text())
-            label = qualify(VERDICTS[hl["verdict"]], env, meta, steps) if hl.get("verdict") in VERDICTS else "Highlights"
+            label = "Highlights"
+            if hl.get("verdict") in VERDICTS:
+                label = VERDICTS[hl["verdict"]] + (f": {hl['gap']}" if hl.get("gap") else "")
+                label = qualify(label, env, meta, steps)
             picks = ", ".join(h.get("screenshot", "").split("/")[-1] for h in hl.get("highlights", []))
             out += ["", f"### Review: {label}", "", hl.get("summary", ""), "", f"<sub>Chosen screenshots: {picks}</sub>"]
         except ValueError:

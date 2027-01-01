@@ -312,6 +312,12 @@ class InTheRun(unittest.TestCase):
         self.assertIn("Works as expected (for what ran", md)
         self.assertNotIn("#### ✅ Works as expected\n", md)
 
+    def test_the_comment_names_the_gap(self):
+        hl = self.run.path / "highlights.json"
+        hl.write_text(json.dumps({**json.loads(hl.read_text()), "verdict": "partial", "gap": "bolus not tested"}))
+        md, _ = render_markdown(self.run)
+        self.assertIn("#### 🟡 Partly verified: bolus not tested\n", md)
+
     def test_the_verdict_label_follows_the_state(self):
         label = "✅ Works as expected"
         self.assertEqual(WL.qualify_verdict(label, self.run.meta, self.run.steps()), label)

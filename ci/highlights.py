@@ -2,7 +2,7 @@
 
     python ci/highlights.py RUN_DIR RAW_ANSWER_FILE
 
-The answer should be a JSON object (verdict, summary, highlights[{screenshot, caption}]). Screenshots that do not
+The answer should be a JSON object (verdict, gap, summary, highlights[{screenshot, caption}]). Screenshots that do not
 exist in the run are dropped and at most 10 are kept (the reviewer is asked for only as many as the change needs).
 On any problem nothing is written and the report keeps its plain layout; the exit code is 0 either way.
 """
@@ -12,7 +12,10 @@ import json
 import sys
 from pathlib import Path
 
-VERDICTS = {"works", "broken", "inconclusive"}
+# partial: what was tested worked, but something that matters could not be checked. osaid-review reads the same words
+# (its docs/result-contract.md) and drops any other.
+VERDICTS = {"works", "partial", "broken", "inconclusive"}
+MAX_GAP = 100
 MAX_HIGHLIGHTS = 10
 
 
@@ -65,7 +68,11 @@ def validate(doc: dict, run: Path) -> dict:
             shots.append({"screenshot": rel, "caption": str(h.get("caption", "")).strip()})
     if not shots:
         raise ValueError("none of the chosen screenshots exist in the run")
-    return {"verdict": verdict, "summary": summary, "highlights": shots[:MAX_HIGHLIGHTS]}
+    gap = " ".join(str(doc.get("gap") or "").replace("`", "").replace("*", "").split()).rstrip(" .")
+    if len(gap) > MAX_GAP:
+        gap = gap[:MAX_GAP - 1].rstrip() + "…"
+    return {"verdict": verdict, **({"gap": gap} if verdict == "partial" and gap else {}), "summary": summary,
+            "highlights": shots[:MAX_HIGHLIGHTS]}
 
 
 def main() -> int:
