@@ -121,8 +121,9 @@ def _thumb_b64(png: Path, max_w: int = 640) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
-VERDICT_LABEL = {"works": "✅ Works as expected", "broken": "❌ Not working as expected",
-                 "inconclusive": "🟡 Inconclusive"}
+# The words osaid-review shows for the same verdicts (its runs/models.py, VERDICT_LABELS); ci/summary.py has them too
+VERDICT_LABEL = {"works": "✅ Works as expected", "partial": "🟡 Partly verified",
+                 "broken": "❌ Not working as expected", "inconclusive": "⚠️ Inconclusive"}
 
 
 def load_highlights(run: Run) -> dict | None:
@@ -167,12 +168,13 @@ def environment_notes(run: Run) -> list[str]:
 def _verdict_label(run: Run, hl: dict) -> str:
     if hl.get("verdict") not in VERDICT_LABEL:
         return "Highlights"
+    label = VERDICT_LABEL[hl["verdict"]] + (f": {hl['gap']}" if hl.get("gap") else "")
     try:
         from .watchlink import qualify_verdict
-        return qualify_verdict(VERDICT_LABEL[hl["verdict"]], run.meta, run.steps())
+        return qualify_verdict(label, run.meta, run.steps())
     except Exception as e:  # noqa: BLE001 - the report renders without it
         log(f"verdict label not qualified: {type(e).__name__}: {e}")
-        return VERDICT_LABEL[hl["verdict"]]
+        return label
 
 
 def _env_html(env: list[str]) -> str:

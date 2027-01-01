@@ -98,7 +98,7 @@ The link between the two can drop in the middle of a run (docs/HANDOFF.md, "Watc
 whether it holds (`link:`), `th watch link` shows the evidence, and every CI and web UI run with the watch saves the
 simulators' WatchConnectivity system logs, the pair's state and the app's watch-session lines into the run's
 `watch-link/` (`th watch evidence`, `harness/watchlink.py`); a lost link shows as an environment problem in the
-report and the job summary, apart from the verdict.
+report and the job summary, beside the verdict, which is then at most "Partly verified" if a check it blocked matters.
 
 What the phone did with a Watch request is in `th logs trio --grep WatchManager`; the Watch app's own log reaches
 `th logs watch` only when the watch flushes it to the phone (every 3 minutes or 100 entries). The Trio Watch facts the
